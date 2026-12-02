@@ -1,6 +1,6 @@
 {
-  "description": "Send this session to rectifier when it makes a pull request or runs `rectifier review`, and its new lines after that. Sends nothing until `rectifier transcripts enable` runs on this machine. Each upload hook starts a detached upload and exits; it prints nothing into the session. At the session's end, one more hook stops the watches that /rectifier:watch started in the session: it runs in the foreground, with a timeout of its own, and starts no upload. footer.ts shows those watches in the status line.",
-  "modules": ["./footer.ts"],
+  "description": "Send this session to rectifier when it makes a pull request or runs `rectifier review`, and its new lines after that. Sends nothing until `rectifier transcripts enable` runs on this machine. Each upload hook starts a detached upload and exits; it prints nothing into the session. At the session's end, one more hook stops the watches that /rectifier:watchdog:start started in the session: it runs in the foreground, with a timeout of its own, and starts no upload. footer.tsx shows those watches in a band above the prompt.",
+  "modules": ["./footer.tsx"],
   "hooks": {
     "Stop": [
       {

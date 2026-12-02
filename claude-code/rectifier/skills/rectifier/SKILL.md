@@ -275,9 +275,9 @@ different reason, or the fix is not complete. Read the code again before you ski
 
 ### Claude Code
 
-With the rectifier plugin, `/rectifier:watch` turns on watch mode for the whole session: its hooks start a watch in
+With the rectifier plugin, `/rectifier:watchdog:start` starts rectifier watchdog for the whole session: its hooks start a watch in
 each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself.
-`/rectifier:unwatch` turns it off.
+`/rectifier:watchdog:stop` stops it.
 
 Without the plugin, follow the watch with the Monitor tool, not with a Bash command in the background. Monitor gives you each line as an
 event when it prints.
