@@ -42,8 +42,8 @@ not list the files, and do not ask again.
    nothing. Run:
    `rectifier watch on --session ${CLAUDE_SESSION_ID} <checkout> ...`
    Name each checkout that this session worked in so far, each worktree too, and the current folder. Each one with
-   work in progress gets a watch: commits that its default branch does not have, or uncommitted changes. A checkout
-   with no such work gets its watch at its first edit.
+   work in progress gets a watch: uncommitted changes, or commits from the last 3 days whose changes its default
+   branch does not have yet. A checkout with no such work gets its watch at its first edit.
 3. From now on, the hooks of this skill do the rest. Before an edit in a checkout with no watch, they start one. They
    give you the lines of each watch as they come, also while you wait for the user. Do not start a watch or a Monitor
    yourself. Each group of lines starts with `rectifier watchdog in <checkout>:`. To read the lines and act on them,

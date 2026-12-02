@@ -247,8 +247,10 @@ Each line starts with a word that tells you what it is. `<job>` is the review's 
   since an earlier review. `read the whole branch` means that it read all of the branch.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
   new review.
-- `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary or
-  unreadable. Reviews go out without them. If they are the only change on the branch, no review goes out.
+- `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary,
+  unreadable or named like data, such as `.csv` or `.sqlite`. Reviews go out without them. If they are the only change
+  on the branch, no review goes out. A data file also named like a secret, such as `.env.csv`, is not left out: it
+  stops the review with the `looks like a secret` line.
 - `not sent: <file> looks like a secret; ...`: no review goes out while the changes add that file. The watch goes by
   the file's name alone, so the file can be a real secret or one the project means to commit, such as a test fixture.
   Ask the user before you change anything, and never delete the file.
