@@ -61,6 +61,10 @@ setting uses the shared folder. If
 - `--uncommitted` sends nothing the first time. It lists the files that it sends, prints the same command with
   `--confirm <code>`, and exits with code 3. Show the list to the user. If the user agrees and the list holds no
   secrets, run the command with the code.
+- If the command with the code lists the files again and exits with code 3, the files changed, its text
+  on how long Rectifier keeps the files changed, for example after a CLI upgrade, or `RECTIFIER_URL` names another
+  service. Show the new list to the user. If the user
+  agrees and the list holds no secrets, run the new command with the new code.
 - If the list holds files that must not be sent, or files that are not part of the change, leave them out with
   `--path`, a git pathspec: `--path src/` sends only that folder, and `--path ':!scratch/'` leaves one out. Give it
   again for more. Run the command again, and show the user the new list.
@@ -75,8 +79,9 @@ setting uses the shared folder. If
 | 1 | A finding blocks |
 | 2 | The review did not run or did not complete. The error is on stderr. |
 | 3 | The command waits for the user to agree to the files it sends (`--confirm`) |
-| 4 | `rectifier status` without `--wait` only: the review has not ended yet |
-| 130 | The command was stopped with Ctrl-C. A review it was waiting for continues. |
+| 4 | `rectifier status` without `--wait`: the review has not ended yet. `rectifier watch stop`: the watch still runs after 15 s |
+| 5 | `--watch` ended because the service will not take it: the token was refused, this rectifier is too old, or `--watch` is not open for the account. Do not start it again. |
+| 130 | The command was stopped with Ctrl-C, or `rectifier watch stop` stopped the watch (after a `watch ended:` line: do not start it again). A review it was waiting for continues. |
 
 ### Act on the findings
 
@@ -149,7 +154,7 @@ saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
 - For a bug finding, the label is `real`, `not-real`, `out-of-scope`, `already-known` or `not-worth-fixing`.
   `out-of-scope` is a real defect in code or of a kind the user does not want reviewed; `not-worth-fixing` is a real
   defect that is not worth the change; the other labels mean what they mean for `scan-verdict` below.
-- With `real`, `already-known` and `not-worth-fixing`, always give the severity you judge right, also when the
+- With `real`, `out-of-scope`, `already-known` and `not-worth-fixing`, always give the severity you judge right, also when the
   finding's own severity is right: `--severity Critical|High|Medium|Low`. Do not add it to `not-real`.
 - With `not-real` on a bug finding, always say why with `--reason`: `misread` (the finding misreads the code),
   `unreachable` (the path it names cannot happen), `intended` (the behavior is by design), `handled` (the failure
@@ -195,9 +200,10 @@ the findings of the account's Deep Scans.
 
 ## Review while you edit: `rectifier review --watch`
 
-`--watch` reviews your branch and your uncommitted changes again each time you stop editing for 30 s. It prints each
-finding as one line on stdout, so you can act on it while you work. Use it for a task that takes more than a few
-minutes. For one review of a finished change, use `rectifier review` without `--watch`.
+`--watch` reviews your branch and your uncommitted changes again each time you stop editing for 10 s (30 s with
+rectifier 0.10.0 or older). It prints each finding as one line on stdout, so you can act on it while you work. Use it for a task that takes more than a few
+minutes. For one review of a finished change, use `rectifier review` without `--watch`. A watch always runs the fast
+watch reviewer: do not give it `--full` or `--light`, which it refuses.
 
 ### Start the watch
 
@@ -206,42 +212,54 @@ minutes. For one review of a finished change, use `rectifier review` without `--
    It lists the files it will send, prints a code, and exits with code 3.
 2. Read the list. Make sure that it holds only your own changes, with no secrets and no files that must not leave your
    machine. Look for untracked links and caches, such as a `.venv` linked into the checkout. Add them to
-   `.git/info/exclude`, then run step 1 again.
-3. Start the watch with the code:
+   `.git/info/exclude`, then run step 1 again. Show the list to the user, and wait for the user to agree. With no
+   answer, or a no, do not start the watch.
+3. When the user agrees, start the watch with the code:
    `rectifier review --watch -C <checkout> --base origin/main --confirm <CODE>`
-   The code stays valid for this checkout and base. If the watch stops, run the same command again. It remembers what
-   it printed and does not print it again.
+   The code stays valid for this checkout and base while its text on how long Rectifier keeps the files and the
+   service it sends to stay the same. If the watch stops, run the same command again, unless it printed a line that
+   starts with `watch ended:` (exit code 5, see below, or 130 after `rectifier watch stop`). It remembers what it printed and does not print it again.
+   If one of them changed, for example after a CLI upgrade, the command lists the files again and exits with code 3.
+   Then go back to step 2, and show the new list to the user.
 4. Make sure that a `watching <checkout> against <base>` line comes within a few seconds. If it does not come, the
    output does not reach you. See "Claude Code" below.
 
-Start the watch before the first edit, in the checkout where the edits happen. If the work is committed and pushed to
-a pull request before the watch starts, the watch can leave that commit to the pull request's review and start no
-review for it (`review covered by #<n>`).
+Start the watch before the first edit, in the checkout where the edits happen.
 
-`--watch` is open only to some accounts. If a line says that `--watch` is not open for this account, stop the watch.
-Then, when the task is done, run `rectifier review` for one review of the change.
+`--watch` is open only to some accounts. If the watch says that `--watch` is not open for this account, it stops with exit
+code 5, after a line that starts with `watch ended:`. It stops the same way when the token is refused or this
+rectifier is too old. Do not start it again: it would stop again. Do what its `watch ended:` line says: run `rectifier review` when the task is done, run `rectifier login`, or upgrade
+rectifier.
 
 Use one watch for each checkout, and one branch for each checkout. A second watch in the same checkout exits with code
 2. Do not switch branches in a watched checkout. Stop the watch when you finish the task or leave the checkout.
+
+`rectifier watch status -C <checkout>` says whether a watch runs there, and where it is.
+`rectifier watch stop -C <checkout>` stops it from any shell. The watch then prints a line that starts with
+`watch ended:`, so an agent that follows it does not start it again.
 
 ### Read the lines
 
 Each line starts with a word that tells you what it is. `<job>` is the review's id.
 
-- `suspected <job>/<id> <severity> <file>:<line> <title>`: an early finding that the review has not checked yet.
-  These lines come minutes before the review ends.
 - `finding <job>/<n> <severity> <file>:<line> <title> (details: ...)`: a final finding of the review.
-- `confirmed <job>/<id> -> <job>/<n>`: the review confirmed the suspected line as that final finding.
-- `withdrawn <job>/<id>`: the review did not confirm the suspected line.
-- `unchecked <job>/<id>`: the review gave no verdict on the suspected line. If it ends with `(stopped for a newer
-  checkpoint)`, a newer review of your later code replaced this one.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
   since an earlier review. `read the whole branch` means that it read all of the branch.
-- `review <job>: full review` or `review <job>: light review`: the kind of review that runs. This line is on stderr.
-- `review covered by #<n>: ...`: you pushed a commit that a pull request review already reads. The watch starts no
-  review for it. Read that commit's findings on the pull request.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
   new review.
+- `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary or
+  unreadable. Reviews go out without them. If they are the only change on the branch, no review goes out.
+- `not sent: <file> looks like a secret; ...`: no review goes out while the changes add that file. The watch goes by
+  the file's name alone, so the file can be a real secret or one the project means to commit, such as a test fixture.
+  Ask the user before you change anything, and never delete the file.
+  - If the project means to commit the file, the watch cannot review this branch while the branch adds it. Tell the
+    user so, and do not hide a file the project tracks.
+  - Otherwise, add its name to the checkout's exclude file, whose path `git rev-parse --git-path info/exclude` prints
+    (in a plain checkout, `.git/info/exclude`). If the file is staged, also unstage it with `git rm --cached <file>`.
+  - If a commit on the branch adds it, add its name to the exclude file first. Then take it out of those commits with
+    `git rm --cached <file>` as you amend each one, so that the copy on disk stays, untracked. If the branch was
+    pushed, the file is still in the remote's history: tell the user to replace the secret.
+  The next review then goes.
 
 A line can end with `(read <sha>, N commits behind HEAD)`. This means that the review read older code than your
 checkout holds now. A line can also end with `(these lines changed since <sha>)`. This means that the code near the
@@ -250,23 +268,25 @@ different reason, or the fix is not complete. Read the code again before you ski
 
 ### Act on the lines
 
-- Act on a `suspected` line when it comes. Do not wait for `confirmed`. Most suspected lines are confirmed, and the
-  review can take several more minutes to end.
-- If a later `withdrawn` line names a suspected line that you already fixed, keep the fix if the problem was real.
 - Before you fix a finding, check it against your current code. Your code can have changed since the review read it.
 - Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code.
-- A review takes some minutes. Keep working while it runs. A new change starts a new review, and it can replace a
-  review that has run less than 3 min.
+- A review takes some minutes. Keep working while it runs. A new change starts a new review, which replaces the
+  running one, but not more than 2 in a row.
 
 ### Claude Code
 
-Follow the watch with the Monitor tool, not with a Bash command in the background. Monitor gives you each line as an
+With the rectifier plugin, `/rectifier:watch` turns on watch mode for the whole session: its hooks start a watch in
+each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself.
+`/rectifier:unwatch` turns it off.
+
+Without the plugin, follow the watch with the Monitor tool, not with a Bash command in the background. Monitor gives you each line as an
 event when it prints.
 
 - Command: `rectifier review --watch -C <checkout> --base origin/main --confirm <CODE> 2>&1`
 - `timeout_ms`: 600000 (10 min). A headless run (`claude -p`) allows no more. An interactive session allows up to 1800000.
 - When the Monitor ends at its timeout, start it again with the same command. Do this every time, for as long as the
-  task goes on. The watch goes on where it stopped.
+  task goes on, unless the watch printed a line that starts with `watch ended:`. The watch goes on where it stopped.
+  If the command lists the files and exits with code 3 instead, go back to step 2 of "Start the watch".
 - To filter the lines, use `/usr/bin/grep --line-buffered`, for example
   `| /usr/bin/grep --line-buffered -v "^review .*: sent"`. Do not use a bare `grep`. In the Claude Code shell, `grep`
   can be a wrapper that holds each line back until the next line comes. Then a line can reach you minutes late, or
@@ -281,5 +301,6 @@ checkout:
 `rectifier review --watch -C <checkout> --base origin/main --confirm <CODE> > "${TMPDIR:-/tmp}/rectifier-watch.log" 2>&1 &`
 
 Read the new lines of that file after each edit and before you say that a task is done, for example with `tail -n 40`.
-Make sure that the file has a `watching` line. If the process ends, start it again with the same command. Stop it by
-its process id when you finish.
+Make sure that the file has a `watching` line. If the process ends, start it again with the same command, unless it
+printed a line that starts with `watch ended:`. If the file then ends with a list of files and a `--confirm` command, go
+back to step 2 of "Start the watch". Stop the watch with `rectifier watch stop -C <checkout>` when you finish.
