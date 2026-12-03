@@ -9,6 +9,10 @@ export type Watch = {
   progress?: number | null
   last?: Last
   at?: number
+  /** The watch's findings no `rectifier verdict` answered yet; null when the CLI cannot count them yet. */
+  open?: number | null
+  /** When the newest answer to one of its findings was noted, in seconds since the epoch. */
+  answered_at?: number | null
   /** The progress the bar draws: it springs toward `progress` a little each frame, so the fill glides. */
   eased?: number
 }

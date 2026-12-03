@@ -278,7 +278,8 @@ different reason, or the fix is not complete. Read the code again before you ski
 ### Claude Code
 
 With the rectifier plugin, `/rectifier:watchdog:start` starts rectifier watchdog for the whole session: its hooks start a watch in
-each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself.
+each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself. Its hooks
+work for sub-agents too: a sub-agent gets the lines of the checkouts it edits, so it does not start a watch either.
 `/rectifier:watchdog:stop` stops it. To stop the watches of some checkouts only, and keep the watchdog on, run
 `rectifier watch stop --session ${CLAUDE_SESSION_ID} <checkout> ...`, not `rectifier watch off`. A rectifier of 0.11.2 or
 older refuses it and stops nothing: then run `rectifier watch stop -C <checkout>` for each checkout.

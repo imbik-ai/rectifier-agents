@@ -1,6 +1,6 @@
 // rectifier watchdog's band above the prompt: a Claude Code mod (Claude Code 2.1.287 or later). It shows nothing while
-// no watch runs. It shows how far a review is while one runs, and the last review's result (all clear, or its issues)
-// when the watch is idle. A session can have several watches, one per checkout, so it shows all of them in one row,
+// no watch runs. It shows how far a review is while one runs, and when the watch is idle, how many of its findings are
+// still open (no `rectifier verdict` answer yet), or all clear. A session can have several watches, one per checkout, so it shows all of them in one row,
 // in color: names dim, the bar in an orange-to-gold blend with a shimmer, and the theme's own green for all clear,
 // yellow for issues and red for a failure.
 //
@@ -17,6 +17,12 @@
 //
 // The words play on the name: a clean review is all clear, an idle watch on patrol.
 //
+// An idle watch's count is its `open` from the CLI: the findings its reviews found in this session that no
+// `rectifier verdict` answered yet, so it falls as they are answered. Where the CLI gives none (a finding the watch
+// printed is not read yet, no finding there is counted by checkout, or the CLI is older), the last review's new
+// findings stand in, as "N issues". Open findings and a failure stay on the row; with none open it shows all clear for
+// `CLEAN_FOR_S` after the later of the last review's end and the last answer, then leaves the row.
+//
 // The row ends with the session's tally, dim: "· 12 caught, 3 open", or "· 12 caught" when every finding the watches
 // caught has a `rectifier verdict` answer. Nothing while they caught none.
 //
@@ -26,7 +32,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, Timer } from 'claude-code'
 
-import type { Band, Last, Tally, Watch } from '../types'
+import type { Band, Tally, Watch } from '../types'
 
 const EVERY_MS = 2000
 const RETRY_MS = 300_000 // after a CLI that is not installed, too old, or wrong three times in a row
@@ -348,12 +354,12 @@ function watchRow(watches: Watch[], frame: number): Part[] | undefined {
   if (watches.length === 1 && only) {
     const now = doing(only, true, frame)
     if (now) return [head, { text: `${name(only.checkout)} `, dim: true }, ...now]
-    return [head, { text: `on patrol in ${name(only.checkout)}`, dim: true }, ...(shown(only) ? [sep(', '), result(only.last)] : [])]
+    return [head, { text: `on patrol in ${name(only.checkout)}`, dim: true }, ...(shown(only) ? [sep(', '), result(only)] : [])]
   }
-  // Reviews in flight first, then each idle watch's last review, as the row for one watch shows it.
+  // Reviews in flight first, then each idle watch's open findings, as the row for one watch shows them.
   const parts: Part[][] = [
     ...watches.filter(w => doing(w, false, frame)).map(w => [{ text: `${name(w.checkout)} `, dim: true }, ...(doing(w, false, frame) ?? [])]),
-    ...watches.filter(w => !doing(w, false, frame) && shown(w)).map(w => [{ text: `${name(w.checkout)} `, dim: true }, result(w.last)]),
+    ...watches.filter(w => !doing(w, false, frame) && shown(w)).map(w => [{ text: `${name(w.checkout)} `, dim: true }, result(w)]),
   ]
   if (parts.length === 0) return [head, { text: `on patrol in ${watches.length} checkouts`, dim: true }]
   return [head, ...parts.flatMap((p, i) => (i === 0 ? p : [sep(' · '), ...p]))]
@@ -376,21 +382,30 @@ function doing(w: Watch, alone: boolean, frame: number): Part[] | undefined {
   return undefined
 }
 
-/** Whether an idle watch's last review is worth a place on the row: issues and a failure stay, a clean review for
- * `CLEAN_FOR_S` after it ended (`last.at`), and then it leaves the row. */
-function shown(w: Watch): boolean {
-  if (!w.last?.job) return false
-  if (w.last.failed || (w.last.new ?? 0) > 0) return true
-  // Timed from when the review ended (`last.at`), not the watch's last change: a restarted watch keeps its last result,
-  // and an old "all clear" must not look new. A last result with no time (an older CLI) is not shown.
-  return typeof w.last.at === 'number' && Date.now() / 1000 - w.last.at < CLEAN_FOR_S
+/** An idle watch's open findings: the CLI's `open`, or the last review's new findings where it gives none. */
+function opened(w: Watch): number {
+  return typeof w.open === 'number' ? Math.max(0, w.open) : (w.last?.new ?? 0)
 }
 
-/** The last review's result: review failed, all clear, 1 issue, 6 issues. */
-function result(last: Last | undefined): Part {
-  if (last?.failed) return { text: 'review failed', color: 'error' }
-  const n = last?.new ?? 0
-  return n === 0 ? { text: 'all clear', color: 'success' } : { text: plural(n, 'issue'), color: 'warning' }
+/** Whether an idle watch is worth a place on the row: open findings and a failure stay; with none open, all clear for
+ * `CLEAN_FOR_S` after the later of the last review's end (`last.at`) and the last answer (`answered_at`), and then it
+ * leaves the row. */
+function shown(w: Watch): boolean {
+  if (opened(w) > 0) return true // a restarted watch, with no review of its own yet, keeps the session's open count
+  if (!w.last?.job) return false
+  if (w.last.failed) return true
+  // Timed from when the review ended, not the watch's last change: a restarted watch keeps its last result, and an old
+  // "all clear" must not look new. A last result with no time (an older CLI) is not shown.
+  const since = Math.max(typeof w.last.at === 'number' ? w.last.at : 0, typeof w.answered_at === 'number' ? w.answered_at : 0)
+  return since > 0 && Date.now() / 1000 - since < CLEAN_FOR_S
+}
+
+/** An idle watch's result: review failed, all clear, 3 open, or 3 issues where the CLI gives no open count. */
+function result(w: Watch): Part {
+  if (w.last?.failed) return { text: 'review failed', color: 'error' }
+  const n = opened(w)
+  if (n === 0) return { text: 'all clear', color: 'success' }
+  return { text: typeof w.open === 'number' ? `${n} open` : plural(n, 'issue'), color: 'warning' }
 }
 
 function sep(text: string): Part {
