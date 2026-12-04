@@ -156,6 +156,10 @@ saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
   defect that is not worth the change; the other labels mean what they mean for `scan-verdict` below.
 - With `real`, `out-of-scope`, `already-known` and `not-worth-fixing`, always give the severity you judge right, also when the
   finding's own severity is right: `--severity Critical|High|Medium|Low`. Do not add it to `not-real`.
+  A lower severity than later reviews of the change would give the finding is the one they show it at when they
+  raise it again, so `real --severity Low` stops a High finding from blocking. It never raises a finding, never lowers
+  one a review rated Critical, and a newer verdict with no severity gives the rating back. It follows the finding by
+  file and title, not line, so a later finding with the same title in the same file takes it too.
 - With `not-real` on a bug finding, always say why with `--reason`: `misread` (the finding misreads the code),
   `unreachable` (the path it names cannot happen), `intended` (the behavior is by design), `handled` (the failure
   is handled in another place), `speculative` (a risk with no concrete path to a failure) or `other` (the note says
@@ -240,9 +244,13 @@ Use one watch for each checkout, and one branch for each checkout. A second watc
 
 ### Read the lines
 
-Each line starts with a word that tells you what it is. `<job>` is the review's id.
+Each line starts with a word that tells you what it is. `<job>` is the watch review's job. It is not the review's
+id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the finding's id.
 
-- `finding <job>/<n> <severity> <file>:<line> <title> (details: ...)`: a final finding of the review.
+- `finding <job>/<n> <severity> <file>:<line> <title> (details: ...) -- answer: rectifier verdict <review> <finding>
+  <label>`: a final finding of the review, and the command that answers it, with the review's id and the finding's id.
+  A `(given to sub-agent ...)` note can follow it: the command ends before that note. You can also type
+  `rectifier verdict <job>/<n> <label>`, but only when the job ran once; otherwise use the command on the line.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
   since an earlier review. `read the whole branch` means that it read all of the branch.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
@@ -263,14 +271,21 @@ Each line starts with a word that tells you what it is. `<job>` is the review's 
     pushed, the file is still in the remote's history: tell the user to replace the secret.
   The next review then goes.
 
-A line can end with `(read <sha>, N commits behind HEAD)`. This means that the review read older code than your
-checkout holds now. A line can also end with `(these lines changed since <sha>)`. This means that the code near the
+A line can carry `(read <sha>, N commits behind HEAD)`, before its answer command. This means that the review read
+older code than your checkout holds now. A line can also carry `(these lines changed since <sha>)`. This means that the code near the
 finding changed after the review read it. It does not mean that the finding is fixed. Often the lines changed for a
 different reason, or the fix is not complete. Read the code again before you skip the finding.
 
 ### Act on the lines
 
 - Before you fix a finding, check it against your current code. Your code can have changed since the review read it.
+- Answer every final finding with `rectifier verdict`, as you do a pull request's, when you fix it or decide not to:
+  copy the command after `-- answer:` on its line, put a label in place of `<label>`, and add `--note "..."`. It works
+  from any folder on the machine that ran the watch, with the same `RECTIFIER_CONFIG_DIR` as the watch. An answer that
+  the CLI refuses does not mean that watch findings cannot be answered: read the message. Without the command at the
+  end of the line (an older CLI), answer by the review's id, in the last line of the report that `(details: ...)`
+  names, and the finding's id, under its title. A finding that you do not answer stays open in `rectifier watch status
+  --session`.
 - Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code.
 - A review takes some minutes. Keep working while it runs. A new change starts a new review, which replaces the
   running one, but not more than 2 in a row.
