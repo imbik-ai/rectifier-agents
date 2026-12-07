@@ -1,4 +1,4 @@
-// The state the band above the prompt draws from (footer.tsx): the session's watches as `rectifier watch status`
+// The state the band above the prompt draws from (footer.tsx): the session's watches as `rectifier watchdog status`
 // last said, with each bar's eased progress, the motion's frame, and the session's tally of findings. Claude Code
 // holds it for the session, so a redraw reads it.
 export type Last = { job?: string; new?: number; failed?: boolean; at?: number } | null

@@ -40,6 +40,22 @@ configurations, for example one for work and one for personal projects, each can
 setting uses the shared folder. If
 `RECTIFIER_CLI_TOKEN` is set, it still wins over the token in the folder.
 
+## When to review
+
+You know how the user works, so you decide when to review and which findings to act on.
+
+- Run `rectifier review` at the checkpoints that the user already has: their self-review step, before a commit, and
+  before a pull request. For work not committed yet, add `--uncommitted --base` and the remote's default branch, such
+  as `origin/main`. Do not add a new loop.
+- Use the watch only for a long, open-ended session, or when the user asks for it.
+- A finding can be on code that is temporary on purpose, for example debug code that a debugging skill allows. Do not
+  fix it in the middle of the task: answer it `already-known`, with a note that says why it is temporary. Before the
+  commit, remove the code if it is still there. Code that is already in a commit is not temporary: fix it.
+- Fix a finding only if it can happen in normal use and it matters: wrong output, lost data or a security hole.
+  Fix a security hole or data loss even if it happens only rarely. Answer a real finding below that bar
+  `not-worth-fixing`, with the reason in the note.
+- Do not dismiss a finding on your own code on your own word. Give the evidence in the note.
+
 ## Review a change
 
 | Command | Reviews |
@@ -79,9 +95,9 @@ setting uses the shared folder. If
 | 1 | A finding blocks |
 | 2 | The review did not run or did not complete. The error is on stderr. |
 | 3 | The command waits for the user to agree to the files it sends (`--confirm`) |
-| 4 | `rectifier status` without `--wait`: the review has not ended yet. `rectifier watch stop`: the watch still runs after 15 s |
+| 4 | `rectifier status` without `--wait`: the review has not ended yet. `rectifier watchdog stop`: the watch still runs after 15 s |
 | 5 | `--watch` ended because the service will not take it: the token was refused, this rectifier is too old, or `--watch` is not open for the account. Do not start it again. |
-| 130 | The command was stopped with Ctrl-C, or `rectifier watch stop` stopped the watch (after a `watch ended:` line: do not start it again). A review it was waiting for continues. |
+| 130 | The command was stopped with Ctrl-C, or `rectifier watchdog stop` stopped the watch (after a `watch ended:` line: do not start it again). A review it was waiting for continues. |
 
 ### Act on the findings
 
@@ -204,10 +220,11 @@ the findings of the account's Deep Scans.
 
 ## Review while you edit: `rectifier review --watch`
 
-`--watch` reviews your branch and your uncommitted changes again each time you stop editing for 10 s (30 s with
-rectifier 0.10.0 or older). It prints each finding as one line on stdout, so you can act on it while you work. Use it for a task that takes more than a few
-minutes. For one review of a finished change, use `rectifier review` without `--watch`. A watch always runs the fast
-watch reviewer: do not give it `--full` or `--light`, which it refuses.
+`--watch` reviews your branch and your uncommitted changes again each time you stop editing for 3 s, with up to 4
+reviews at once (from rectifier 0.11.6; before that 10 s and one review, and 30 s with rectifier 0.10.0 or older). It
+prints each finding as one line on stdout, so you can act on it while you work. Use it for a long, open-ended session,
+or when the user asks for it (see "When to review"). For one review of a finished change, use `rectifier review`
+without `--watch`. A watch always runs the fast watch reviewer: do not give it `--full` or `--light`, which it refuses.
 
 ### Start the watch
 
@@ -222,7 +239,7 @@ watch reviewer: do not give it `--full` or `--light`, which it refuses.
    `rectifier review --watch -C <checkout> --base origin/main --confirm <CODE>`
    The code stays valid for this checkout and base while its text on how long Rectifier keeps the files and the
    service it sends to stay the same. If the watch stops, run the same command again, unless it printed a line that
-   starts with `watch ended:` (exit code 5, see below, or 130 after `rectifier watch stop`). It remembers what it printed and does not print it again.
+   starts with `watch ended:` (exit code 5, see below, or 130 after `rectifier watchdog stop`). It remembers what it printed and does not print it again.
    If one of them changed, for example after a CLI upgrade, the command lists the files again and exits with code 3.
    Then go back to step 2, and show the new list to the user.
 4. Make sure that a `watching <checkout> against <base>` line comes within a few seconds. If it does not come, the
@@ -238,9 +255,10 @@ rectifier.
 Use one watch for each checkout, and one branch for each checkout. A second watch in the same checkout exits with code
 2. Do not switch branches in a watched checkout. Stop the watch when you finish the task or leave the checkout.
 
-`rectifier watch status -C <checkout>` says whether a watch runs there, and where it is.
-`rectifier watch stop -C <checkout>` stops it from any shell. The watch then prints a line that starts with
-`watch ended:`, so an agent that follows it does not start it again.
+`rectifier watchdog status -C <checkout>` says whether a watch runs there, and where it is.
+`rectifier watchdog stop -C <checkout>` stops it from any shell. The watch then prints a line that starts with
+`watch ended:`, so an agent that follows it does not start it again. Rectifier 0.11.5 or older names
+`rectifier watchdog` `rectifier watch`: with such a version, use that name. Later versions take both names.
 
 ### Read the lines
 
@@ -253,6 +271,10 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
   `rectifier verdict <job>/<n> <label>`, but only when the job ran once; otherwise use the command on the line.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
   since an earlier review. `read the whole branch` means that it read all of the branch.
+- `note: round 3 of new edge cases at <file>:<lines>. ...`: 3 reviews in a row each found a new finding near the
+  same lines. Stop patching that spot. Replace the rule or the claim there with the simplest version that fails
+  safe, or drop it. The note is not a finding: it takes no verdict. It shows once for each spot in a session.
+  `--no-thrash-note` turns it off.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
   new review.
 - `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary,
@@ -284,11 +306,11 @@ different reason, or the fix is not complete. Read the code again before you ski
   from any folder on the machine that ran the watch, with the same `RECTIFIER_CONFIG_DIR` as the watch. An answer that
   the CLI refuses does not mean that watch findings cannot be answered: read the message. Without the command at the
   end of the line (an older CLI), answer by the review's id, in the last line of the report that `(details: ...)`
-  names, and the finding's id, under its title. A finding that you do not answer stays open in `rectifier watch status
+  names, and the finding's id, under its title. A finding that you do not answer stays open in `rectifier watchdog status
   --session`.
 - Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code.
-- A review takes some minutes. Keep working while it runs. A new change starts a new review, which replaces the
-  running one, but not more than 2 in a row.
+- A review takes some minutes. Keep working while it runs. A new change starts a new review while fewer than 4 run,
+  and none is stopped. With `--no-slots`, a new change replaces the running review, but not more than 2 in a row.
 
 ### Claude Code
 
@@ -296,7 +318,7 @@ With the rectifier plugin, `/rectifier:watchdog:start` starts rectifier watchdog
 each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself. Its hooks
 work for sub-agents too: a sub-agent gets the lines of the checkouts it edits, so it does not start a watch either.
 `/rectifier:watchdog:stop` stops it. To stop the watches of some checkouts only, and keep the watchdog on, run
-`rectifier watch stop --session ${CLAUDE_SESSION_ID} <checkout> ...`, not `rectifier watch off`. A rectifier of 0.11.2 or
+`rectifier watchdog stop --session ${CLAUDE_SESSION_ID} <checkout> ...`, not `rectifier watchdog off`. A rectifier of 0.11.2 or
 older refuses it and stops nothing: then run `rectifier watch stop -C <checkout>` for each checkout.
 
 Without the plugin, follow the watch with the Monitor tool, not with a Bash command in the background. Monitor gives you each line as an
@@ -323,4 +345,4 @@ checkout:
 Read the new lines of that file after each edit and before you say that a task is done, for example with `tail -n 40`.
 Make sure that the file has a `watching` line. If the process ends, start it again with the same command, unless it
 printed a line that starts with `watch ended:`. If the file then ends with a list of files and a `--confirm` command, go
-back to step 2 of "Start the watch". Stop the watch with `rectifier watch stop -C <checkout>` when you finish.
+back to step 2 of "Start the watch". Stop the watch with `rectifier watchdog stop -C <checkout>` when you finish.

@@ -4,8 +4,8 @@
 // in color: names dim, the bar in an orange-to-gold blend with a shimmer, and the theme's own green for all clear,
 // yellow for issues and red for a failure.
 //
-// `rectifier watch status --session <id> -C <root> --json` says which watches run: one in each checkout of the
-// session's record, which /rectifier:watchdog:start keeps (`rectifier watch on`), and the one in the session's own
+// `rectifier watchdog status --session <id> -C <root> --json` says which watches run: one in each checkout of the
+// session's record, which /rectifier:watchdog:start keeps (`rectifier watchdog on`), and the one in the session's own
 // checkout. It reads each watch's lock, so a watch that was killed and left its status file behind is not shown. The
 // mod runs it once when the session starts, and every 2 s while a watch runs. When none runs, it runs it again only
 // once a file it looks at changes: the session's record, or the status file of the session's checkout. So a session
@@ -137,7 +137,7 @@ export const register: Register = on => {
     }
 
     const look = async () => {
-      // The transcript's id: the hooks' session_id and CLAUDE_CODE_SESSION_ID, which `rectifier watch on` records
+      // The transcript's id: the hooks' session_id and CLAUDE_CODE_SESSION_ID, which `rectifier watchdog on` records
       // under. Read each time: /clear starts a new one.
       const session = await $.session.id()
       const root = await $.session.root()
@@ -148,9 +148,9 @@ export const register: Register = on => {
       if (Date.now() < quietUntil) return
 
       const ran = await $.process
-        .run(['rectifier', 'watch', 'status', '--session', session, '-C', root, '--json'], { env, timeoutMs: 10_000 })
+        .run(['rectifier', 'watchdog', 'status', '--session', session, '-C', root, '--json'], { env, timeoutMs: 10_000 })
         .catch(() => null)
-      // Exit code 0 when a watch runs, 1 when none does, 2 from a CLI too old to know the command. A CLI that never
+      // Exit code 0 when a watch runs, 1 when none does, 2 from a CLI too old to know the command (before 0.11.6). A CLI that never
       // answered, is that old, or failed three times in a row is asked again in 5 minutes, with no band. One failure
       // after an answer, such as a CLI that updates itself right then, keeps the band and is asked again next look.
       const answer = ran && (ran.exitCode === 0 || ran.exitCode === 1) ? parsed(ran.stdout) : null
