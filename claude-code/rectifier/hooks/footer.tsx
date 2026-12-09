@@ -208,20 +208,25 @@ export const register: Register = on => {
     return started
   })
 
-  // The watchdog hands its findings to Claude through a hook, which Claude Code shows as "Stop hook feedback". A row
-  // that carries a watchdog group (`rectifier watchdog in <checkout>:`) reads "Responding to rectifier watchdog"
-  // instead; every other row is left as it is.
+  // The watchdog hands its findings to Claude through a hook, which Claude Code shows as "Stop hook feedback". Such a
+  // row reads "rectifier watchdog" instead, with the session's open findings when there are any; every other row is
+  // left as it is. Since Claude Code 2.1.3xx the row's text is only the notification's summary ("Stop hook feedback"),
+  // without the hook's lines, so a row is the watchdog's when it is a notification with that summary in a session
+  // whose band has watches; an older row whose text still carries a watchdog group counts too.
   // Collapsed, the engine draws such a row as one dim line naming its sender, so the mod draws that line itself;
-  // expanded (ctrl+o), the row is the engine's, whole.
-  on('ui.render', { component: 'UserMessage' }, ($, e, next) => {
+  // expanded (ctrl+o), the row is the engine's, whole and unchanged.
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     const text = typeof e.props.text === 'string' ? e.props.text : ''
     // Only a row the engine made (a hook's feedback comes as a notification): a message a person typed or sent that
     // happens to quote a watchdog group stays as it was.
     const made = ['task-notification', 'unclassified'].includes(String(e.props.origin?.kind ?? ''))
-    if (!made || !text.includes(GROUP)) return next(e)
-    if (e.props.isExpanded) return next({ ...e, props: { ...e.props, text: relabel(text) } })
+    if (!made) return next(e)
+    const now = text.includes(GROUP) || FEEDBACK.test(text) ? await read($, band).catch(() => null) : null
+    if (!text.includes(GROUP) && !now?.watches.length) return next(e)
+    if (e.props.isExpanded) return next(e) // ctrl+o shows the engine's text as it stored it
     const { Text } = $.ui.resolve(e)
-    return <Text dimColor>● Responding to rectifier watchdog</Text>
+    const open = typeof now?.tally?.open === 'number' ? Math.max(0, now.tally.open) : 0
+    return <Text dimColor>● rectifier watchdog{open ? `: ${open} open finding${open === 1 ? '' : 's'}` : ''}</Text>
   })
   on('ui.render', { component: 'InfoNotice' }, ($, e, next) => {
     const text = typeof e.props.text === 'string' ? e.props.text : ''
@@ -269,6 +274,10 @@ export const register: Register = on => {
 }
 
 const GROUP = 'rectifier watchdog in '
+
+/** A notification row whose whole text is the engine's summary for a hook's feedback, "Stop hook feedback" and the
+ * like, as Claude Code 2.1.3xx gives it. */
+const FEEDBACK = /^\s*\S+ hook feedback:?\s*$/i
 
 /** A hook row's text with Claude Code's "Stop hook feedback" (or any "... hook feedback") label renamed. */
 function relabel(text: string): string {

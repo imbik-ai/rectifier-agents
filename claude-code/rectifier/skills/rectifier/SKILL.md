@@ -55,6 +55,11 @@ You know how the user works, so you decide when to review and which findings to 
   Fix a security hole or data loss even if it happens only rarely. Answer a real finding below that bar
   `not-worth-fixing`, with the reason in the note.
 - Do not dismiss a finding on your own code on your own word. Give the evidence in the note.
+- Watch for a review loop that does not end. If two rounds in a row find new problems in code that your own fixes
+  added, stop fixing edges. Replace that code with the simplest version that fails safe, even if it does less, tell
+  the user what you cut, and answer each finding the cut leaves with `rectifier verdict`, with a note that names the
+  cut. The watch's thrash note (below) is the same signal. The one exception, for both: never cut a fix for a
+  security hole or data loss. Escalate that finding to the user, and label it after the user decides.
 
 ## Review a change
 
@@ -255,7 +260,7 @@ rectifier.
 Use one watch for each checkout, and one branch for each checkout. A second watch in the same checkout exits with code
 2. Do not switch branches in a watched checkout. Stop the watch when you finish the task or leave the checkout.
 
-`rectifier watchdog status -C <checkout>` says whether a watch runs there, and where it is.
+`rectifier watchdog status -C <checkout>` says whether a watch runs there, and where it is. `rectifier watchdog status --line` prints the same as one line, as the plugin's band shows it, for an agent's status line command: add `--session <id>` for every watch of a session and its tally, or `--stdin` to read the session and folder from the agent's status line input. It prints nothing while no watch runs.
 `rectifier watchdog stop -C <checkout>` stops it from any shell. The watch then prints a line that starts with
 `watch ended:`, so an agent that follows it does not start it again. Rectifier 0.11.5 or older names
 `rectifier watchdog` `rectifier watch`: with such a version, use that name. Later versions take both names.
@@ -273,8 +278,11 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
   since an earlier review. `read the whole branch` means that it read all of the branch.
 - `note: round 3 of new edge cases at <file>:<lines>. ...`: 3 reviews in a row each found a new finding near the
   same lines. Stop patching that spot. Replace the rule or the claim there with the simplest version that fails
-  safe, or drop it. The note is not a finding: it takes no verdict. It shows once for each spot in a session.
+  safe, or drop it, except a fix for a security hole or data loss (see "When to review"). The note is not a finding: it takes no verdict. It shows once for each spot in a session.
   `--no-thrash-note` turns it off.
+- `watch idle: ...`: the watch stopped by itself, after the minutes `--idle-exit` gave with no change and no review in
+  flight, or because a different version of the CLI was installed. It is not a `watch ended:` line: start the watch
+  again when you edit the checkout again.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
   new review.
 - `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary,

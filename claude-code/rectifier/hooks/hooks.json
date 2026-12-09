@@ -1,5 +1,5 @@
 {
-  "description": "Send this session to rectifier when it makes a pull request or runs `rectifier review`, and its new lines after that. Sends nothing until `rectifier transcripts enable` runs on this machine. Each upload hook starts a detached upload and exits; it prints nothing into the session. The rectifier watchdog's hooks (`rectifier watchdog hook`, `tell`, `give`, `done`) do nothing until /rectifier:watchdog:start turns the session on with `rectifier watchdog on`. They run for the main agent and for each sub-agent: a sub-agent gets the lines of the checkouts it edits after each of its tool calls, and once more before it stops; the main agent gets every line. On Linux and macOS, the sub-agent hooks start no CLI in a session where the watchdog never started. At the session's end, one more hook stops the watches that /rectifier:watchdog:start started in the session: it runs in the foreground, with a timeout of its own, and starts no upload. footer.tsx shows those watches in a band above the prompt.",
+  "description": "Send this session to rectifier when it makes a pull request or runs `rectifier review`, and its new lines after that. Sends nothing until `rectifier transcripts enable` runs on this machine. Each upload hook starts a detached upload and exits; it prints nothing into the session. The rectifier watchdog's hooks (`rectifier watchdog hook`, `tell`, `give`, `done`) do nothing until /rectifier:watchdog:start turns the session on with `rectifier watchdog on`. They run for the main agent and for each sub-agent: a sub-agent gets the lines of the checkouts it edits after each of its tool calls, and once more before it stops; the main agent gets every line. On Linux and macOS, the sub-agent hooks start no CLI in a session where the watchdog never started. At the session's end, one more hook stops the watches that /rectifier:watchdog:start started in the session: it runs in the foreground, with a timeout of its own, and starts no upload. `rectifier watchdog tell` at each turn's end, and `rectifier watchdog turn` at each prompt, note in the session's record when a turn ended, to count the findings that reach Claude only after its turn. footer.tsx shows those watches in a band above the prompt.",
   "modules": [
     "./footer.tsx"
   ],
@@ -44,7 +44,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "in=$(cat); case \"$in\" in *'\"agent_id\"'*) ;; *) exit 0;; esac; d=\"${RECTIFIER_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rectifier}\"; s=$(printf '%s' \"$in\" | sed -n '1s/^{\"session_id\" *: *\"\\([A-Za-z0-9_-]*\\)\".*/\\1/p'); [ -z \"$LOCALAPPDATA\" ] && [ -n \"$s\" ] && [ -d \"$d\" ] && [ ! -e \"$d/watch-sessions/$s.json\" ] && exit 0; command -v rectifier >/dev/null 2>&1 && printf '%s' \"$in\" | rectifier watchdog give 2>/dev/null; exit 0",
+            "command": "in=$(cat); case \"$in\" in *'\"agent_id\"'*) ;; *) exit 0;; esac; d=\"${RECTIFIER_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rectifier}\"; s=$(printf '%s' \"$in\" | grep -o '\"session_id\" *: *\"[A-Za-z0-9_-]*\"' | head -n 1 | sed 's/.*\"\\([A-Za-z0-9_-]*\\)\"$/\\1/'); [ -z \"$LOCALAPPDATA\" ] && [ -n \"$s\" ] && [ -d \"$d\" ] && [ ! -e \"$d/watch-sessions/$s.json\" ] && exit 0; command -v rectifier >/dev/null 2>&1 && printf '%s' \"$in\" | rectifier watchdog give 2>/dev/null; exit 0",
             "timeout": 10
           },
           {
@@ -90,8 +90,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "in=$(cat); case \"$in\" in *'\"agent_id\"'*) ;; *) exit 0;; esac; d=\"${RECTIFIER_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rectifier}\"; s=$(printf '%s' \"$in\" | sed -n '1s/^{\"session_id\" *: *\"\\([A-Za-z0-9_-]*\\)\".*/\\1/p'); [ -z \"$LOCALAPPDATA\" ] && [ -n \"$s\" ] && [ -d \"$d\" ] && [ ! -e \"$d/watch-sessions/$s.json\" ] && exit 0; command -v rectifier >/dev/null 2>&1 && printf '%s' \"$in\" | rectifier watchdog done 2>/dev/null; exit 0",
+            "command": "in=$(cat); case \"$in\" in *'\"agent_id\"'*) ;; *) exit 0;; esac; d=\"${RECTIFIER_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rectifier}\"; s=$(printf '%s' \"$in\" | grep -o '\"session_id\" *: *\"[A-Za-z0-9_-]*\"' | head -n 1 | sed 's/.*\"\\([A-Za-z0-9_-]*\\)\"$/\\1/'); [ -z \"$LOCALAPPDATA\" ] && [ -n \"$s\" ] && [ -d \"$d\" ] && [ ! -e \"$d/watch-sessions/$s.json\" ] && exit 0; command -v rectifier >/dev/null 2>&1 && printf '%s' \"$in\" | rectifier watchdog done 2>/dev/null; exit 0",
             "timeout": 120
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v rectifier >/dev/null 2>&1 && RECTIFIER_NO_AUTO_UPDATE=1 rectifier --version 2>/dev/null | awk '{split($2, v, \".\")} END {exit !(v[1] + 0 > 0 || v[1] + 0 == 0 && (v[2] + 0 > 11 || v[2] + 0 == 11 && v[3] + 0 >= 6))}' && rectifier watchdog turn >/dev/null 2>&1; exit 0",
+            "async": true
           }
         ]
       }
