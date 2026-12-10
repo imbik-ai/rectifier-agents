@@ -272,7 +272,8 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
 
 - `finding <job>/<n> <severity> <file>:<line> <title> (details: ...) -- answer: rectifier verdict <review> <finding>
   <label>`: a final finding of the review, and the command that answers it, with the review's id and the finding's id.
-  A `(given to sub-agent ...)` note can follow it: the command ends before that note. You can also type
+  A watch prints and counts no finding that the reviewer rated Low, unless it blocks. A `(given to sub-agent ...)`
+  note can follow it: the command ends before that note. You can also type
   `rectifier verdict <job>/<n> <label>`, but only when the job ran once; otherwise use the command on the line.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
   since an earlier review. `read the whole branch` means that it read all of the branch.
