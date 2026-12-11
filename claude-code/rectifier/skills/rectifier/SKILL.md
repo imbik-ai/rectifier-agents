@@ -272,7 +272,7 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
 
 - `finding <job>/<n> <severity> <file>:<line> <title> (details: ...) -- answer: rectifier verdict <review> <finding>
   <label>`: a final finding of the review, and the command that answers it, with the review's id and the finding's id.
-  A watch prints and counts no finding that the reviewer rated Low, unless it blocks. A `(given to sub-agent ...)`
+  A watch prints and counts no finding rated Low, unless it blocks. A `(given to sub-agent ...)`
   note can follow it: the command ends before that note. You can also type
   `rectifier verdict <job>/<n> <label>`, but only when the job ran once; otherwise use the command on the line.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
@@ -282,8 +282,10 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
   safe, or drop it, except a fix for a security hole or data loss (see "When to review"). The note is not a finding: it takes no verdict. It shows once for each spot in a session.
   `--no-thrash-note` turns it off.
 - `watch idle: ...`: the watch stopped by itself, after the minutes `--idle-exit` gave with no change and no review in
-  flight, or because a different version of the CLI was installed. It is not a `watch ended:` line: start the watch
-  again when you edit the checkout again.
+  flight, or because a different version of the CLI was installed and it could not restart. It is not a
+  `watch ended:` line: start the watch again when you edit the checkout again.
+- `rectifier watchdog restarting (CLI upgraded)`: a different version of the CLI was installed, and the watch runs
+  again on it by itself. Do nothing.
 - `review not sent: ...` or `review <job> failed: ...`: no result came for this checkpoint. Your next change sends a
   new review.
 - `not sent: N untracked file(s) ..., left out of every review: ...`: these untracked files are too large, binary,
@@ -303,9 +305,13 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
   The next review then goes.
 
 A line can carry `(read <sha>, N commits behind HEAD)`, before its answer command. This means that the review read
-older code than your checkout holds now. A line can also carry `(these lines changed since <sha>)`. This means that the code near the
-finding changed after the review read it. It does not mean that the finding is fixed. Often the lines changed for a
-different reason, or the fix is not complete. Read the code again before you skip the finding.
+older code than your checkout holds now. If the code at a finding's own lines changed after the review read it, the
+watch drops the finding and prints no line for it. A newer review reads the changed lines and finds it again if it is
+still there.
+
+A line can also carry `(possibly stale: <file:line> changed since <sha>)`. This means that code the finding names
+changed after the review read it. Read the code again before you act on it. If the finding is stale, answer it with
+`rectifier verdict` and do not tell the user about it.
 
 ### Act on the lines
 
@@ -317,7 +323,9 @@ different reason, or the fix is not complete. Read the code again before you ski
   end of the line (an older CLI), answer by the review's id, in the last line of the report that `(details: ...)`
   names, and the finding's id, under its title. A finding that you do not answer stays open in `rectifier watchdog status
   --session`.
-- Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code.
+- Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code. Answer
+  such a finding `real` with `--stale`, and a note that says where the code changed. The count leaves it out, and
+  `--stale` is not sent to the service. In a `--from` file, add `"stale": true` to the answer.
 - A review takes some minutes. Keep working while it runs. A new change starts a new review while fewer than 4 run,
   and none is stopped. With `--no-slots`, a new change replaces the running review, but not more than 2 in a row.
 

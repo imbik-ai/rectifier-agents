@@ -23,8 +23,9 @@
 // findings stand in, as "N issues". Open findings and a failure stay on the row; with none open it shows all clear for
 // `CLEAN_FOR_S` after the later of the last review's end and the last answer, then leaves the row.
 //
-// The row ends with the session's tally, dim: "· 12 caught, 3 open", or "· 12 caught" when every finding the watches
-// caught has a `rectifier verdict` answer. Nothing while they caught none.
+// The row ends with the session's tally, dim: "· 3 open findings, 12 caught this session", or "· 12 caught this
+// session" when every finding the watches caught has a `rectifier verdict` answer. A finding answered not-real is not
+// counted. Nothing while they caught none.
 //
 // The row stays on one line: wider than the band, it drops the tally, and then is cut with "…".
 //
@@ -52,7 +53,7 @@ const STIFF = 0.14
 const DAMP = 0.6
 const FRAME_MS = 250 // how often a running review's bar is drawn again, from the last answer
 
-type Said = { record: string; here: string | null; watches: Watch[]; tally?: Tally }
+type Said = { record: string; here: string | null; watches: Watch[]; tally?: Tally; asked?: number }
 /** One stretch of the row, in one of the theme's colors, or dim. */
 type Part = { text: string; color?: string; dim?: boolean }
 
@@ -64,6 +65,11 @@ export const register: Register = on => {
   let timers: Timer[] = [] // the last session start's, so a second start (such as /clear) replaces them
   let generation = 0 // which start draws: a look still running from an older start draws nothing
   let cleared = false // the plain status line an older build pinned, taken down once
+  // Each hand-off row's line, by its instance and text, from the first count the CLI was asked for after the row was
+  // first drawn: it never changes after. A count asked for before then may not hold the row's own findings yet.
+  const handed = new Map<string, string>()
+  const firstDrawn = new Map<string, number>()
+  const lastShown = new Map<string, string>() // until it freezes: the last line drawn with a count, kept over a miss
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -131,7 +137,7 @@ export const register: Register = on => {
     const mine = ++generation
     const show = (now: Said | null) => {
       if (mine === generation) {
-        const value: Band = now ? { watches: now.watches, frame, tally: now.tally ?? null } : null
+        const value: Band = now ? { watches: now.watches, frame, tally: now.tally ?? null, asked: now.asked } : null
         void update($, band, () => value).catch(() => {})
       }
     }
@@ -147,6 +153,7 @@ export const register: Register = on => {
       if (said && said.watches.length === 0 && now === seen) return
       if (Date.now() < quietUntil) return
 
+      const asked = Date.now() // when the CLI was asked: a hand-off row keeps the first count asked after it came
       const ran = await $.process
         .run(['rectifier', 'watchdog', 'status', '--session', session, '-C', root, '--json'], { env, timeoutMs: 10_000 })
         .catch(() => null)
@@ -164,7 +171,7 @@ export const register: Register = on => {
         }
         return
       }
-      said = answer
+      said = { ...answer, asked }
       misses = 0
       seen = now
       show({ ...said, watches: current(said.watches) })
@@ -221,12 +228,28 @@ export const register: Register = on => {
     // happens to quote a watchdog group stays as it was.
     const made = ['task-notification', 'unclassified'].includes(String(e.props.origin?.kind ?? ''))
     if (!made) return next(e)
-    const now = text.includes(GROUP) || FEEDBACK.test(text) ? await read($, band).catch(() => null) : null
-    if (!text.includes(GROUP) && !now?.watches.length) return next(e)
+    const key = `${e.requestId}\n${text}`
+    let line = handed.get(key)
+    if (line === undefined) {
+      const now = text.includes(GROUP) || FEEDBACK.test(text) ? await read($, band).catch(() => null) : null
+      if (!text.includes(GROUP) && !now?.watches.length) return next(e)
+      line = now?.tally ? handoff(now.tally) : (lastShown.get(key) ?? handoff(now?.tally))
+      if (now?.tally) lastShown.set(key, line)
+      // Kept from the first count asked for after the row came, so it holds the row's own findings: the row says what
+      // was open then, and a later count or a look that failed does not change it (alex, 2026-12-10). The band's
+      // answer to that look draws the row again, as a write to the band redraws its readers.
+      const first = firstDrawn.get(key) ?? Date.now()
+      firstDrawn.set(key, first)
+      if (now?.tally && (now.asked ?? 0) >= first) handed.set(key, line)
+    }
     if (e.props.isExpanded) return next(e) // ctrl+o shows the engine's text as it stored it
     const { Text } = $.ui.resolve(e)
-    const open = typeof now?.tally?.open === 'number' ? Math.max(0, now.tally.open) : 0
-    return <Text dimColor>● rectifier watchdog{open ? `: ${open} open finding${open === 1 ? '' : 's'}` : ''}</Text>
+    // One line, cut with "…" at the edge: "watchdog", the count, then the worst open finding (alex, 2026-12-10).
+    return (
+      <Text dimColor wrap="truncate-end">
+        ● {line}
+      </Text>
+    )
   })
   on('ui.render', { component: 'InfoNotice' }, ($, e, next) => {
     const text = typeof e.props.text === 'string' ? e.props.text : ''
@@ -297,11 +320,14 @@ function parsed(stdout: string): Said | null {
 /** The band's row for the session's watches, with the session's tally at its end, or undefined to draw none. Fitted to
  * `width` cells when it is given, so it never wraps onto a second row: the tally goes first, then the row is cut. */
 function row(watches: Watch[], frame: number, tally?: Tally | null, width?: number): Part[] | undefined {
-  const parts = watchRow(watches, frame)
+  // One watch's own "3 open" beside a tally that says the same open count would say the number twice.
+  const tallied = (tally?.caught ?? 0) > 0 && typeof tally?.open === 'number' && tally.open > 0 ? tally.open : 0
+  const parts = watchRow(watches, frame, tallied)
   if (!parts) return undefined
   const whole = [...parts, ...counted(tally)]
   if (width === undefined || cells(whole) <= width) return whole
-  return cut(parts, width)
+  // The tally does not fit and goes: the watch's own count, left out beside it, comes back.
+  return cut(tallied ? (watchRow(watches, frame) ?? parts) : parts, width)
 }
 
 /** The cells a character takes: none for a combining mark, a zero-width one or a variation selector, two for a wide one
@@ -346,24 +372,47 @@ function cut(parts: Part[], width: number): Part[] {
   return out
 }
 
-/** The session's tally of findings, dim: "· 12 caught, 3 open", "· 12 caught" with none open, nothing with none
- * caught. */
+/** What the collapsed row of a watchdog hand-off says: "watchdog: 3 open findings · [High] watch.py:1258 Restart
+ * reimports the old install", with the worst open finding's file by its name only; "watchdog: 3 open findings" when
+ * the CLI names no worst one; "watchdog" with none open. */
+function handoff(tally?: Tally | null): string {
+  const open = typeof tally?.open === 'number' ? Math.max(0, tally.open) : 0
+  if (!open) return 'watchdog'
+  const count = `watchdog: ${open} open finding${open === 1 ? '' : 's'}`
+  const worst = tally?.worst
+  if (!worst || typeof worst.severity !== 'string' || typeof worst.title !== 'string') return count
+  const name = typeof worst.file === 'string' ? flat(worst.file.split('/').filter(Boolean).pop() ?? '') : ''
+  const where = name ? `${name}${typeof worst.line === 'number' ? `:${worst.line}` : ''} ` : ''
+  return `${count} · [${flat(worst.severity)}] ${where}${flat(worst.title)}`
+}
+
+/** Text from a review as one plain line: control characters, line breaks among them, become single spaces, so it
+ * cannot break the row or move the terminal's cursor. */
+function flat(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim()
+}
+
+/** The session's tally of findings, dim, as `rectifier watchdog status` says it: "· 3 open findings, 12 caught this
+ * session", "· 12 caught this session" with none open, nothing with none caught. */
 function counted(tally?: Tally | null): Part[] {
   const caught = typeof tally?.caught === 'number' ? tally.caught : 0
   if (caught <= 0) return []
   const open = typeof tally?.open === 'number' ? Math.max(0, tally.open) : 0
-  return [sep(` · ${caught} caught${open > 0 ? `, ${open} open` : ''}`)]
+  const opened = open > 0 ? `${open} open finding${open === 1 ? '' : 's'}, ` : ''
+  return [sep(` · ${opened}${caught} caught this session`)]
 }
 
 /** The row's watches, after the gold name, or undefined to draw none. */
-function watchRow(watches: Watch[], frame: number): Part[] | undefined {
+function watchRow(watches: Watch[], frame: number, tallied = 0): Part[] | undefined {
   if (watches.length === 0) return undefined
   const head: Part = { text: 'rectifier watchdog: ', color: GOLD } // the band names no plugin, so the row does
   const [only] = watches
   if (watches.length === 1 && only) {
     const now = doing(only, true, frame)
     if (now) return [head, { text: `${name(only.checkout)} `, dim: true }, ...now]
-    return [head, { text: `on patrol in ${name(only.checkout)}`, dim: true }, ...(shown(only) ? [sep(', '), result(only)] : [])]
+    const own = shown(only) && !(tallied > 0 && typeof only.open === 'number' && only.open === tallied && !only.last?.failed)
+    return [head, { text: `on patrol in ${name(only.checkout)}`, dim: true }, ...(own ? [sep(', '), result(only)] : [])]
   }
   // Reviews in flight first, then each idle watch's open findings, as the row for one watch shows them.
   const parts: Part[][] = [
