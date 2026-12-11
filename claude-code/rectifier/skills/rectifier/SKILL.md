@@ -281,6 +281,13 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
   same lines. Stop patching that spot. Replace the rule or the claim there with the simplest version that fails
   safe, or drop it, except a fix for a security hole or data loss (see "When to review"). The note is not a finding: it takes no verdict. It shows once for each spot in a session.
   `--no-thrash-note` turns it off.
+- `again <job>/<n> = <job0>/<m> <file>:<line> <title> (...)`: a repeat. Reviews that run at once cannot see
+  each other's findings, so two of them can find one problem and say it in other words. This finding is at the spot of
+  the finding `<job0>/<m>` that an earlier review printed, and the service checked that the two are the same problem.
+  It is not a new finding, it is not in the count of open findings, and it needs no answer: when you answer
+  `<job0>/<m>`, `rectifier verdict` sends the same answer for it. Do nothing with it, unless its title names a
+  different problem. Then treat it as a new finding, and answer it with `rectifier verdict <job>/<n> <label>`. A line
+  that ends with `its answer was not sent here` names the command to send it.
 - `watch idle: ...`: the watch stopped by itself, after the minutes `--idle-exit` gave with no change and no review in
   flight, or because a different version of the CLI was installed and it could not restart. It is not a
   `watch ended:` line: start the watch again when you edit the checkout again.

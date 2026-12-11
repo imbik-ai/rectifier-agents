@@ -15,6 +15,10 @@
 // (1% at least, so a review that has started never reads 0%). While a review runs, its filled cells rise and fall like an audio meter, a small step every 250 ms,
 // drawn from the last answer: the CLI is still asked only every 2 s.
 //
+// A watch with reviews in several slots (`slots` in the CLI's answer) draws them as braille bars racing on one line, in
+// the same cells: one review fills each cell's 4 dot rows, two take 2 rows each, three or four take 1 row each. Each
+// fills in half-cell steps and springs on its own; the percentage beside them is the furthest running review's.
+//
 // The words play on the name: a clean review is all clear, an idle watch on patrol.
 //
 // An idle watch's count is its `open` from the CLI: the findings its reviews found in this session that no
@@ -33,7 +37,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, Timer } from 'claude-code'
 
-import type { Band, Tally, Watch } from '../types'
+import type { Band, Slot, Tally, Watch } from '../types'
 
 const EVERY_MS = 2000
 const RETRY_MS = 300_000 // after a CLI that is not installed, too old, or wrong three times in a row
@@ -90,8 +94,9 @@ export const register: Register = on => {
     const live = (w: Watch) => w.state === 'running' || w.state === 'pending'
     const advance = (watches: Watch[], creep: boolean) => {
       const jobs = new Set<string>()
-      for (const w of watches) {
-        if (!w.job || !live(w)) continue
+      for (const w of [...watches, ...watches.flatMap(slotsOf)]) {
+        // The lead is one of the slots too: each review creeps once a frame.
+        if (!w.job || !live(w) || jobs.has(w.job)) continue
         jobs.add(w.job)
         const actual = w.state === 'running' && typeof w.progress === 'number' ? w.progress : 1
         const before = paced.get(w.job)
@@ -114,20 +119,35 @@ export const register: Register = on => {
       springs.set(job, spring)
       return spring
     }
+    const step = (w: Watch): number | undefined => {
+      const target = targetOf(w)
+      if (!w.job || target === null) return undefined
+      const spring = springOf(w.job, target)
+      spring.v = (spring.v + (target - spring.x) * STIFF) * DAMP
+      spring.x += spring.v
+      return spring.x
+    }
+    // With slots, each live review's bar springs on its own (`bars`, in the order sent); the lead's is one of them.
     const eased = (watches: Watch[]): Watch[] =>
       watches.map(pacedOf).map(w => {
-        const target = targetOf(w)
-        if (!w.job || target === null) return w
-        const spring = springOf(w.job, target)
-        spring.v = (spring.v + (target - spring.x) * STIFF) * DAMP
-        spring.x += spring.v
-        return { ...w, eased: spring.x }
+        const live_ = slotsOf(w).map(pacedOf).filter(live)
+        if (live_.length) {
+          const bars = live_.map(s => step(s) ?? 1)
+          return { ...w, bars, eased: w.job ? springs.get(w.job)?.x : undefined }
+        }
+        const x = step(w)
+        return x === undefined ? w : { ...w, eased: x }
       })
     // The springs where they are, for a redraw between frames, and the springs of reviews no longer listed dropped.
     const current = (watches: Watch[]): Watch[] => {
-      const jobs = new Set(watches.map(w => w.job).filter(Boolean))
+      const jobs = new Set([...watches, ...watches.flatMap(slotsOf)].map(w => w.job).filter(Boolean))
       for (const job of [...springs.keys()]) if (!jobs.has(job)) springs.delete(job)
       return watches.map(pacedOf).map(w => {
+        const live_ = slotsOf(w).map(pacedOf).filter(live)
+        if (live_.length) {
+          const bars = live_.map(s => springOf(s.job ?? '', targetOf(s) ?? 1).x)
+          return { ...w, bars, eased: w.job ? springs.get(w.job)?.x : undefined }
+        }
         if (!w.job) return w
         const target = targetOf(w)
         if (target !== null) return { ...w, eased: springOf(w.job, target).x }
@@ -171,7 +191,7 @@ export const register: Register = on => {
         }
         return
       }
-      said = { ...answer, asked }
+      said = { ...answer, watches: answer.watches.map(lead), asked }
       misses = 0
       seen = now
       show({ ...said, watches: current(said.watches) })
@@ -307,6 +327,54 @@ function relabel(text: string): string {
   return text.replace(/^[^\n]*hook feedback:?/i, 'Responding to rectifier watchdog')
 }
 
+/** A watch with reviews in several slots, as the band draws it: the one furthest along, a running one before a queued
+ * one, so the bar shows the review nearest its end (alex, 2026-12-10). A watch with no slots is as it came. */
+function lead(w: Watch): Watch {
+  const slots = Array.isArray(w.slots) ? w.slots.filter((s): s is Slot => !!s && typeof s.job === 'string') : []
+  if (slots.length === 0) return w
+  const far = (s: Slot) => (typeof s.progress === 'number' ? s.progress : 0)
+  const running = slots.filter(s => s.state === 'running')
+  const best = (running.length ? running : slots).reduce((a, b) => (far(b) > far(a) ? b : a))
+  return { ...w, job: best.job, state: best.state ?? 'pending', progress: best.progress ?? null }
+}
+
+/** A watch's reviews in its slots, each as a watch of its own for the pacing and the springs, keyed by its job. */
+function slotsOf(w: Watch): Watch[] {
+  const slots = Array.isArray(w.slots) ? w.slots.filter((s): s is Slot => !!s && typeof s.job === 'string') : []
+  return slots.map(s => ({ checkout: w.checkout, job: s.job, state: s.state ?? 'pending', progress: s.progress ?? null }))
+}
+
+/** Which of a braille cell's 4 dot rows each bar takes, by how many bars there are: one fills the cell's height, two
+ * take half each, three or four take one row each (alex, 2026-12-10). */
+const ROWS: number[][][] = [[], [[0, 1, 2, 3]], [[0, 1], [2, 3]], [[0], [1], [2]], [[0], [1], [2], [3]]]
+const LEFT = [0x01, 0x02, 0x04, 0x40] // each dot row's left dot in a braille cell (U+2800 + bits)
+const RIGHT = [0x08, 0x10, 0x20, 0x80]
+const dot = (side: number[], row: number) => side[row] ?? 0
+
+/** Up to 4 bars in `cells` braille cells, each filling in half-cell steps, in the bar's colors and shimmer. A cell no
+ * bar reaches is blank: a dim track of dots read as full in some terminals (alex, 2026-12-10). */
+function braille(bars: number[], cells: number, frame: number): Part[] {
+  // With more than 4 slots (`--slots` takes up to 8), the 4 furthest along, kept in the order sent, so the lead's bar
+  // is always among them.
+  const top = new Set(bars.map((p, i) => [p, i] as const).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, i]) => i))
+  const shown = bars.filter((_, i) => top.has(i))
+  const rows = ROWS[shown.length] ?? []
+  const dots = shown.map(p => Math.min(cells * 2, Math.max(1, Math.round((p / 100) * cells * 2))))
+  const shine = Math.floor(frame / SWEEP) % 2 === 0 ? frame % SWEEP : -1
+  return Array.from({ length: cells }, (_, c) => {
+    let bits = 0
+    rows.forEach((its, i) => {
+      const n = dots[i] ?? 0
+      for (const r of its) {
+        if (n >= 2 * c + 1) bits |= dot(LEFT, r)
+        if (n >= 2 * c + 2) bits |= dot(RIGHT, r)
+      }
+    })
+    const color = c === shine ? SHINE : blend(cells > 1 ? c / (cells - 1) : 0)
+    return { text: String.fromCharCode(0x2800 + bits), color }
+  })
+}
+
 /** The CLI's answer, or null when it is not one. */
 function parsed(stdout: string): Said | null {
   try {
@@ -429,6 +497,12 @@ function doing(w: Watch, alone: boolean, frame: number): Part[] | undefined {
   const progress = typeof w.progress === 'number' ? Math.max(1, Math.min(100, Math.round(w.progress))) : null
   const cells = alone ? CELLS : SHARED_CELLS
   const drawn = typeof w.eased === 'number' ? w.eased : (progress ?? 1)
+  if (w.bars?.length) {
+    // Reviews in slots: one braille bar each, racing on one line, and the percentage of the one furthest along
+    // (alex, 2026-12-10). Padded to 4 cells, so the row does not shift as it grows from 9% to 100%.
+    const shown = typeof w.progress === 'number' ? Math.max(1, Math.min(100, Math.round(w.progress))) : 1
+    return [...braille(w.bars, cells, frame), { text: ` ${`${shown}%`.padStart(4)}` }]
+  }
   if (w.state === 'running' && progress !== null) return [...bar(Math.max(drawn, 1), cells, frame), { text: ` ${progress}%` }]
   // Queued (creeping to 5% at most), or running with no percentage yet.
   if (w.state === 'running' || w.state === 'pending') {

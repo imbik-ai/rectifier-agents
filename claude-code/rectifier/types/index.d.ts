@@ -15,7 +15,12 @@ export type Watch = {
   answered_at?: number | null
   /** The progress the bar draws: it springs toward `progress` a little each frame, so the fill glides. */
   eased?: number
+  /** With `--slots`, each review in flight, in the order sent: the band shows the one furthest along (`lead`). */
+  slots?: Slot[]
+  /** With slots, each live review's eased progress, in the order sent: one braille bar each. */
+  bars?: number[]
 }
+export type Slot = { job: string; state?: string; progress?: number | null }
 /** The open finding the collapsed row of a watchdog hand-off names: the newest of the worst severity. */
 export type Worst = { severity: string; title: string; file?: string; line?: number }
 /** The session's final findings: how many its watches caught, how many no `rectifier verdict` answered yet, and the

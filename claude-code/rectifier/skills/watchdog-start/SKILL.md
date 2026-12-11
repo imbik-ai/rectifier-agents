@@ -35,6 +35,7 @@ not list the files, and do not ask again.
 5. A line can start with `watch ended:` and say that the watchdog is off for this session. Then tell the user once, and
    do not start a watch yourself. When the task is done, review it once with `rectifier review`.
 
-To stop the watchdog, use `/rectifier:watchdog:stop`. When the session ends, its watches stop too.
+To stop the watchdog, use `/rectifier:watchdog:stop`. When the session ends, its watches stop too. If you resume the
+session, the watchdog comes back on, unless it was stopped with `/rectifier:watchdog:stop`.
 
 A watch review is never sent again. If one fails, the next edit sends a new one.
