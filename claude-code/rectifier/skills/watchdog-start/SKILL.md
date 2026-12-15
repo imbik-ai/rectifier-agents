@@ -9,10 +9,9 @@ When the user runs this skill, they agree to send the changes of each checkout t
 not list the files, and do not ask again.
 
 1. Make sure that the CLI is installed and signed in: `rectifier --version` and `rectifier whoami`. If either fails,
-   do what the rectifier skill (`/rectifier:rectifier`), section "Set up", says. The watchdog needs rectifier 0.11.6 or
+   do what the rectifier skill (`/rectifier:rectifier`), section "Set up", says. The watchdog needs rectifier 0.12.3 or
    later. If `rectifier --version` prints an older version, tell the user to run `uv tool upgrade imbik-rectifier`, or
-   `pipx upgrade imbik-rectifier` if they installed it with pipx, and stop here. Until then, the watchdog's hooks do
-   nothing.
+   `pipx upgrade imbik-rectifier` if they installed it with pipx, and stop here.
 2. Start the watchdog, and start watches for the work already in progress. Until this step runs, the hooks do
    nothing. Run:
    `rectifier watchdog on --session ${CLAUDE_SESSION_ID} <checkout> ...`
@@ -28,10 +27,9 @@ not list the files, and do not ask again.
    real finding below that bar `not-worth-fixing`, with the reason in the note.
 4. Sub-agents get their own findings. A sub-agent gets the lines of each checkout it edits with a file edit tool or a
    shell command, after each of its tool calls. Before it ends, it waits a while for a review of its last edit and gets the lines it has not seen yet. Do
-   not tell a sub-agent to start a watch. You still get every line. A line that ends with
-   `(given to sub-agent <id>)` already reached a sub-agent that still runs: do not pass it on to that sub-agent. Act
-   on a line yourself, or pass it on, when it has no such mark, when the sub-agent has ended, or when it names a
-   file that you edited. Check the sub-agent's report for what it did with each finding it got.
+   not tell a sub-agent to start a watch. The lines of a checkout where a sub-agent still works are its own: you
+   do not get them, and you do not relay or answer them. If it ends without getting them, they come to you. Check the
+   sub-agent's report for what it did with each finding it got.
 5. A line can start with `watch ended:` and say that the watchdog is off for this session. Then tell the user once, and
    do not start a watch yourself. When the task is done, review it once with `rectifier review`.
 

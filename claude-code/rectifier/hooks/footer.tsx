@@ -11,19 +11,17 @@
 // once a file it looks at changes: the session's record, or the status file of the session's checkout. So a session
 // with no watch starts one process in all. The answer goes into the session's state (`band`), which the band reads.
 //
-// A running review's progress is a bar that fills from the left, a whole cell at a time, and a percentage beside it
-// (1% at least, so a review that has started never reads 0%). While a review runs, its filled cells rise and fall like an audio meter, a small step every 250 ms,
-// drawn from the last answer: the CLI is still asked only every 2 s.
-//
-// A watch with reviews in several slots (`slots` in the CLI's answer) draws them as braille bars racing on one line, in
-// the same cells: one review fills each cell's 4 dot rows, two take 2 rows each, three or four take 1 row each. Each
-// fills in half-cell steps and springs on its own; the percentage beside them is the furthest running review's.
+// A watch's reviews in flight (`slots` in the CLI's answer) are braille bars racing on one line, filling from the
+// left: one review fills each cell's 4 dot rows, two take 2 rows each, three or four take 1 row each. Each fills in
+// half-cell steps and springs on its own, a small step every 250 ms, drawn from the last answer: the CLI is still
+// asked only every 2 s. The percentage beside them is the furthest running review's (1% at least, so a review that
+// has started never reads 0%).
 //
 // The words play on the name: a clean review is all clear, an idle watch on patrol.
 //
 // An idle watch's count is its `open` from the CLI: the findings its reviews found in this session that no
 // `rectifier verdict` answered yet, so it falls as they are answered. Where the CLI gives none (a finding the watch
-// printed is not read yet, no finding there is counted by checkout, or the CLI is older), the last review's new
+// printed is not read yet, or no finding there is counted by checkout), the last review's new
 // findings stand in, as "N issues". Open findings and a failure stay on the row; with none open it shows all clear for
 // `CLEAN_FOR_S` after the later of the last review's end and the last answer, then leaves the row.
 //
@@ -37,15 +35,13 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, Timer } from 'claude-code'
 
-import type { Band, Slot, Tally, Watch } from '../types'
+import type { Band, Handoff, Slot, Tally, Watch } from '../types'
 
 const EVERY_MS = 2000
-const RETRY_MS = 300_000 // after a CLI that is not installed, too old, or wrong three times in a row
+const RETRY_MS = 300_000 // after a CLI that is not installed, or wrong three times in a row
 const MISSES = 3
 const CELLS = 10 // the bar's width with one watch
 const SHARED_CELLS = 8 // each bar's width when several watches share the row
-const TRACK = '▁▂' // the cells not yet reached: very low and dim, rippling a little (Alex, 2026-12-01)
-const LEVELS = '▄▅▆▇█' // the filled cells' heights, from low to full
 const CLEAN_FOR_S = 120 // how long a clean review's "all clear" stays on the row
 // The filled cells blend from the accent orange to the gold of the name, and a bright shimmer sweeps through them.
 const FROM = [0xd9, 0x77, 0x57]
@@ -57,7 +53,15 @@ const STIFF = 0.14
 const DAMP = 0.6
 const FRAME_MS = 250 // how often a running review's bar is drawn again, from the last answer
 
-type Said = { record: string; here: string | null; watches: Watch[]; tally?: Tally; asked?: number }
+type Said = {
+  record: string
+  here: string | null
+  on?: boolean
+  watches: Watch[]
+  tally?: Tally
+  asked?: number
+  handoffs?: Handoff[]
+}
 /** One stretch of the row, in one of the theme's colors, or dim. */
 type Part = { text: string; color?: string; dim?: boolean }
 
@@ -67,8 +71,7 @@ const band = atom({ plugin: 'rectifier', key: 'band' } as const, null as Band)
 
 export const register: Register = on => {
   let timers: Timer[] = [] // the last session start's, so a second start (such as /clear) replaces them
-  let generation = 0 // which start draws: a look still running from an older start draws nothing
-  let cleared = false // the plain status line an older build pinned, taken down once
+  let generation = 0 // which start draws: a look still running from an earlier start draws nothing
   // Each hand-off row's line, by its instance and text, from the first count the CLI was asked for after the row was
   // first drawn: it never changes after. A count asked for before then may not hold the row's own findings yet.
   const handed = new Map<string, string>()
@@ -157,7 +160,9 @@ export const register: Register = on => {
     const mine = ++generation
     const show = (now: Said | null) => {
       if (mine === generation) {
-        const value: Band = now ? { watches: now.watches, frame, tally: now.tally ?? null, asked: now.asked } : null
+        const value: Band = now
+          ? { watches: now.watches, frame, tally: now.tally ?? null, asked: now.asked, on: now.on, handoffs: now.handoffs }
+          : null
         void update($, band, () => value).catch(() => {})
       }
     }
@@ -177,13 +182,13 @@ export const register: Register = on => {
       const ran = await $.process
         .run(['rectifier', 'watchdog', 'status', '--session', session, '-C', root, '--json'], { env, timeoutMs: 10_000 })
         .catch(() => null)
-      // Exit code 0 when a watch runs, 1 when none does, 2 from a CLI too old to know the command (before 0.11.6). A CLI that never
-      // answered, is that old, or failed three times in a row is asked again in 5 minutes, with no band. One failure
-      // after an answer, such as a CLI that updates itself right then, keeps the band and is asked again next look.
+      // Exit code 0 when a watch runs, 1 when none does. A CLI that never answered, or failed three times in a row, is
+      // asked again in 5 minutes, with no band. One failure after an answer, such as a CLI that updates itself right
+      // then, keeps the band and is asked again next look.
       const answer = ran && (ran.exitCode === 0 || ran.exitCode === 1) ? parsed(ran.stdout) : null
       if (!answer) {
         misses += 1
-        if (!said || ran?.exitCode === 2 || misses >= MISSES) {
+        if (!said || misses >= MISSES) {
           said = null
           misses = 0
           quietUntil = Date.now() + RETRY_MS
@@ -253,18 +258,22 @@ export const register: Register = on => {
     if (line === undefined) {
       const now = text.includes(GROUP) || FEEDBACK.test(text) ? await read($, band).catch(() => null) : null
       if (!text.includes(GROUP) && !now?.watches.length) return next(e)
-      line = now?.tally ? handoff(now.tally) : (lastShown.get(key) ?? handoff(now?.tally))
-      if (now?.tally) lastShown.set(key, line)
       // Kept from the first count asked for after the row came, so it holds the row's own findings: the row says what
       // was open then, and a later count or a look that failed does not change it (alex, 2026-12-10). The band's
       // answer to that look draws the row again, as a write to the band redraws its readers.
       const first = firstDrawn.get(key) ?? Date.now()
       firstDrawn.set(key, first)
-      if (now?.tally && (now.asked ?? 0) >= first) handed.set(key, line)
+      const fresh = !!now?.tally && (now.asked ?? 0) >= first
+      // The record notes a hand-off before its lines go out, so an answer asked for after the row came holds it: the
+      // newest one noted by the time the row was first drawn is this row's own.
+      const own = fresh ? ownHandoff(now?.handoffs, first) : undefined
+      line = now?.tally ? handoff(now.tally, own) : (lastShown.get(key) ?? handoff(now?.tally))
+      if (now?.tally) lastShown.set(key, line)
+      if (fresh) handed.set(key, line)
     }
     if (e.props.isExpanded) return next(e) // ctrl+o shows the engine's text as it stored it
     const { Text } = $.ui.resolve(e)
-    // One line, cut with "…" at the edge: "watchdog", the count, then the worst open finding (alex, 2026-12-10).
+    // One line, cut with "…" at the edge: the hand-off's new findings and the session's open ones (alex, 2026-12-14).
     return (
       <Text dimColor wrap="truncate-end">
         ● {line}
@@ -279,14 +288,6 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (!cleared) {
-      cleared = true
-      try {
-        $.ui.status(undefined)
-      } catch {
-        // nothing pinned, or not allowed while drawing: a new session has none
-      }
-    }
     // A band that cannot be drawn draws nothing: it never takes the prompt's band down with it.
     const now = await read($, band).catch(() => null)
     let parts: Part[] | undefined
@@ -294,7 +295,7 @@ export const register: Register = on => {
       // The band's width, which an older Claude Code may not give: then the row is drawn as it comes.
       const columns = e.props.bodyColumns
       const width = typeof columns === 'number' && Number.isFinite(columns) ? Math.max(0, Math.floor(columns)) : undefined
-      parts = !e.props.hasSurvey && now ? row(now.watches, now.frame, now.tally, width) : undefined
+      parts = !e.props.hasSurvey && now ? row(now.watches, now.frame, now.tally, width, now.on) : undefined
     } catch {
       parts = undefined
     }
@@ -387,10 +388,12 @@ function parsed(stdout: string): Said | null {
 
 /** The band's row for the session's watches, with the session's tally at its end, or undefined to draw none. Fitted to
  * `width` cells when it is given, so it never wraps onto a second row: the tally goes first, then the row is cut. */
-function row(watches: Watch[], frame: number, tally?: Tally | null, width?: number): Part[] | undefined {
+function row(watches: Watch[], frame: number, tally?: Tally | null, width?: number, on?: boolean): Part[] | undefined {
   // One watch's own "3 open" beside a tally that says the same open count would say the number twice.
   const tallied = (tally?.caught ?? 0) > 0 && typeof tally?.open === 'number' && tally.open > 0 ? tally.open : 0
-  const parts = watchRow(watches, frame, tallied)
+  // A watchdog that is on with no watch yet (just started, resumed or autostarted: each checkout gets its watch at its
+  // first edit) still shows, so it is plain that it is on (alex, 2026-12-14).
+  const parts = watches.length === 0 && on ? [HEAD, sep('ready to review')] : watchRow(watches, frame, tallied)
   if (!parts) return undefined
   const whole = [...parts, ...counted(tally)]
   if (width === undefined || cells(whole) <= width) return whole
@@ -440,18 +443,28 @@ function cut(parts: Part[], width: number): Part[] {
   return out
 }
 
-/** What the collapsed row of a watchdog hand-off says: "watchdog: 3 open findings · [High] watch.py:1258 Restart
- * reimports the old install", with the worst open finding's file by its name only; "watchdog: 3 open findings" when
- * the CLI names no worst one; "watchdog" with none open. */
-function handoff(tally?: Tally | null): string {
-  const open = typeof tally?.open === 'number' ? Math.max(0, tally.open) : 0
-  if (!open) return 'watchdog'
-  const count = `watchdog: ${open} open finding${open === 1 ? '' : 's'}`
-  const worst = tally?.worst
-  if (!worst || typeof worst.severity !== 'string' || typeof worst.title !== 'string') return count
+/** The hand-off a row first drawn at `first` (milliseconds) shows: the newest one noted by then, and no more than a
+ * minute before, so a row whose own hand-off the record does not hold names none. */
+function ownHandoff(handoffs: Handoff[] | undefined, first: number): Handoff | undefined {
+  const by = (handoffs ?? []).filter(h => typeof h?.at === 'number' && typeof h?.new === 'number')
+  return by.filter(h => h.at * 1000 <= first + 1000 && h.at * 1000 >= first - 60_000).pop()
+}
+
+/** What the collapsed row of a watchdog hand-off says (alex, 2026-12-14 and 12-15): "watchdog: 2 new findings (25
+ * total) · [High] session.py:12 Reminder blocks", the row's own hand-off's new findings (`own`), the session's open
+ * ones and the worst finding that hand-off caught, its file by name only; "watchdog: no new findings (25 total)" for a
+ * hand-off with none; "watchdog (25 total)" while its hand-off is not known yet; "watchdog" with no count. */
+function handoff(tally?: Tally | null, own?: Handoff): string {
+  if (typeof tally?.open !== 'number') return 'watchdog'
+  const total = `(${Math.max(0, tally.open)} total)`
+  if (!own) return `watchdog ${total}`
+  const added = Math.max(0, own.new)
+  const row = `watchdog: ${added ? `${added} new finding${added === 1 ? '' : 's'}` : 'no new findings'} ${total}`
+  const worst = own.worst
+  if (!added || !worst || typeof worst.severity !== 'string' || typeof worst.title !== 'string') return row
   const name = typeof worst.file === 'string' ? flat(worst.file.split('/').filter(Boolean).pop() ?? '') : ''
   const where = name ? `${name}${typeof worst.line === 'number' ? `:${worst.line}` : ''} ` : ''
-  return `${count} · [${flat(worst.severity)}] ${where}${flat(worst.title)}`
+  return `${row} · [${flat(worst.severity)}] ${where}${flat(worst.title)}`
 }
 
 /** Text from a review as one plain line: control characters, line breaks among them, become single spaces, so it
@@ -471,10 +484,13 @@ function counted(tally?: Tally | null): Part[] {
   return [sep(` · ${opened}${caught} caught this session`)]
 }
 
+/** The row's start, the gold name: the band names no plugin, so the row does. */
+const HEAD: Part = { text: 'rectifier watchdog: ', color: GOLD }
+
 /** The row's watches, after the gold name, or undefined to draw none. */
 function watchRow(watches: Watch[], frame: number, tallied = 0): Part[] | undefined {
   if (watches.length === 0) return undefined
-  const head: Part = { text: 'rectifier watchdog: ', color: GOLD } // the band names no plugin, so the row does
+  const head = HEAD
   const [only] = watches
   if (watches.length === 1 && only) {
     const now = doing(only, true, frame)
@@ -493,25 +509,16 @@ function watchRow(watches: Watch[], frame: number, tallied = 0): Part[] | undefi
 
 /** What a watch does now, when it does more than wait for a change. */
 function doing(w: Watch, alone: boolean, frame: number): Part[] | undefined {
-  // Never 0%: a review that has started, or is queued, shows 1% and one cell (Alex, 2026-12-01).
-  const progress = typeof w.progress === 'number' ? Math.max(1, Math.min(100, Math.round(w.progress))) : null
-  const cells = alone ? CELLS : SHARED_CELLS
-  const drawn = typeof w.eased === 'number' ? w.eased : (progress ?? 1)
-  if (w.bars?.length) {
-    // Reviews in slots: one braille bar each, racing on one line, and the percentage of the one furthest along
-    // (alex, 2026-12-10). Padded to 4 cells, so the row does not shift as it grows from 9% to 100%.
-    const shown = typeof w.progress === 'number' ? Math.max(1, Math.min(100, Math.round(w.progress))) : 1
-    return [...braille(w.bars, cells, frame), { text: ` ${`${shown}%`.padStart(4)}` }]
-  }
-  if (w.state === 'running' && progress !== null) return [...bar(Math.max(drawn, 1), cells, frame), { text: ` ${progress}%` }]
-  // Queued (creeping to 5% at most), or running with no percentage yet.
-  if (w.state === 'running' || w.state === 'pending') {
-    const shown = typeof w.progress === 'number' ? Math.max(1, Math.round(w.progress)) : 1
-    return [...bar(Math.max(drawn, 1), cells, frame), { text: ` ${shown}%` }]
-  }
   // 'sending': the upload before a review is queued, a moment long. Not shown (Alex, 2026-12-01).
   // 'waiting': an edit waits out the quiet time, or the review in flight, before it goes. Not shown (Alex, 2026-12-01).
-  return undefined
+  if (w.state !== 'running' && w.state !== 'pending') return undefined
+  // One braille bar for each review in its slots, racing on one line, and the percentage of the one furthest along
+  // (alex, 2026-12-10); a live watch with no live slot listed draws its own review's bar alone. Never 0%: a review
+  // that has started, or is queued, shows 1% (Alex, 2026-12-01). Padded to 4 cells, so the row does not shift as it
+  // grows from 9% to 100%.
+  const shown = typeof w.progress === 'number' ? Math.max(1, Math.min(100, Math.round(w.progress))) : 1
+  const bars = w.bars?.length ? w.bars : [typeof w.eased === 'number' ? w.eased : shown]
+  return [...braille(bars, alone ? CELLS : SHARED_CELLS, frame), { text: ` ${`${shown}%`.padStart(4)}` }]
 }
 
 /** An idle watch's open findings: the CLI's `open`, or the last review's new findings where it gives none. */
@@ -527,9 +534,9 @@ function shown(w: Watch): boolean {
   if (!w.last?.job) return false
   if (w.last.failed) return true
   // Timed from when the review ended, not the watch's last change: a restarted watch keeps its last result, and an old
-  // "all clear" must not look new. A last result with no time (an older CLI) is not shown.
+  // "all clear" must not look new.
   const since = Math.max(typeof w.last.at === 'number' ? w.last.at : 0, typeof w.answered_at === 'number' ? w.answered_at : 0)
-  return since > 0 && Date.now() / 1000 - since < CLEAN_FOR_S
+  return Date.now() / 1000 - since < CLEAN_FOR_S
 }
 
 /** An idle watch's result: review failed, all clear, 3 open, or 3 issues where the CLI gives no open count. */
@@ -544,43 +551,9 @@ function sep(text: string): Part {
   return { text, dim: true }
 }
 
-/** A bar `cells` wide, filled to `progress` percent in whole cells (at least one past 0%), as moving heights in the
- * accent color, then the dim empty track. */
-function bar(progress: number, cells: number, frame: number): Part[] {
-  // At least one cell once a review is live (the spring can dip under 1%), and never more than the bar holds (it can
-  // overshoot past 100%).
-  const full = Math.min(cells, Math.max(1, Math.round((progress / 100) * cells)))
-  // Where the shimmer is, sweeping left to right. Every other sweep is skipped, so it runs half the time; past the
-  // bar's end, or in a skipped sweep, no cell shines.
-  const shine = Math.floor(frame / SWEEP) % 2 === 0 ? frame % SWEEP : -1
-  const filled: Part[] = Array.from({ length: full }, (_, i) => ({
-    text: level(i, frame, i === full - 1),
-    color: i === shine ? SHINE : blend(cells > 1 ? i / (cells - 1) : 0),
-  }))
-  // The track takes the same gradient, dim, and the shimmer runs on through it at full brightness.
-  const track: Part[] = Array.from({ length: cells - full }, (_, k) => {
-    const i = full + k
-    return i === shine ? { text: ripple(i, frame), color: SHINE } : { text: ripple(i, frame), color: blend(cells > 1 ? i / (cells - 1) : 0), dim: true }
-  })
-  return [...filled, ...track]
-}
-
 /** The color `t` of the way (0 to 1) from the accent orange to the gold. */
 function blend(t: number): string {
   return `#${FROM.map((a, k) => Math.round(a + ((TO[k] ?? a) - a) * t).toString(16).padStart(2, '0')).join('')}`
-}
-
-/** An empty cell at `frame`: ▁ or ▂, on a slow wave of its own, so the track ripples under the bar. */
-function ripple(i: number, frame: number): string {
-  return TRACK[Math.sin(i * 0.9 - frame * 0.27) + 0.4 * Math.sin(i * 0.37 + frame * 0.11) > 0.55 ? 1 : 0] ?? '▁'
-}
-
-/** One cell's height at `frame`: two slow waves whose speeds never line up, so the shapes roll across the bar without
- * repeating, and a cell moves at most one level a frame. The leading cell sways a little more. */
-function level(i: number, frame: number, lead: boolean): string {
-  let v = 0.5 + 0.3 * Math.sin(i * 1.1 + frame * 0.31) + 0.2 * Math.sin(i * 0.47 - frame * 0.19 + 1.3)
-  if (lead) v += 0.1 * Math.sin(frame * 0.53)
-  return LEVELS[Math.max(0, Math.min(LEVELS.length - 1, Math.floor(v * LEVELS.length)))] ?? '█'
 }
 
 /** A checkout's folder name, with any control character (a newline, a tab) drawn as a space, so the row stays one line. */

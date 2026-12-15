@@ -24,9 +24,21 @@ export type Slot = { job: string; state?: string; progress?: number | null }
 /** The open finding the collapsed row of a watchdog hand-off names: the newest of the worst severity. */
 export type Worst = { severity: string; title: string; file?: string; line?: number }
 /** The session's final findings: how many its watches caught, how many no `rectifier verdict` answered yet, and the
- * worst open one (a CLI older than 0.12.2 gives none). */
+ * worst open one, or null when the record names none. */
 export type Tally = { caught: number; open: number; worst?: Worst | null }
-export type Band = { watches: Watch[]; frame: number; tally?: Tally | null; asked?: number } | null
+/** One hand-off of watch lines to the main agent: when, in seconds since the epoch, how many new findings it held, and
+ * the worst of the findings it caught. */
+export type Handoff = { at: number; new: number; worst?: Worst }
+/** `on`: the session's watchdog is on, which the band shows as "ready to review" while no watch runs yet. `handoffs`:
+ * the session's latest hand-offs, which the collapsed hand-off rows name. */
+export type Band = {
+  watches: Watch[]
+  frame: number
+  tally?: Tally | null
+  asked?: number
+  on?: boolean
+  handoffs?: Handoff[]
+} | null
 
 declare module 'claude-code' {
   interface PluginState {

@@ -35,9 +35,7 @@ The token is kept in one folder for the machine's user: `$XDG_CONFIG_HOME/rectif
 when `XDG_CONFIG_HOME` is not set, and `%LOCALAPPDATA%\rectifier` on Windows. If the user has two Claude Code
 configurations, for example one for work and one for personal projects, each can sign in to its own account: set
 `RECTIFIER_CONFIG_DIR` to an absolute path of its own in that configuration's `settings.json` `env`, then run
-`rectifier login` in a new session of it. The setting needs CLI 0.9.0 or later. An older CLI ignores it and keeps one token for every configuration, so run
-`rectifier --version` first. A configuration without the
-setting uses the shared folder. If
+`rectifier login` in a new session of it. A configuration without the setting uses the shared folder. If
 `RECTIFIER_CLI_TOKEN` is set, it still wins over the token in the folder.
 
 ## When to review
@@ -137,8 +135,7 @@ saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
   checkout is of another repository, or it is on Azure DevOps). Exit codes: 0 nothing blocks, 1 a finding blocks,
   2 read the message on stderr, which says what to do (the review failed or was cancelled, Rectifier kept no record of
   its findings, or no review of HEAD started), 4 the time limit passed while the review had not ended, or before a new
-  review did, or the service did not answer for 2 minutes: run the same command again. A CLI older than 0.7.0
-  refuses `--wait`: upgrade it with `uv tool upgrade imbik-rectifier` (step 3 of Set up).
+  review did, or the service did not answer for 2 minutes: run the same command again.
 - The report also lists the Code Health findings that the review's Code Health comment posted. Each has a kind,
   such as wrong doc or leftover, and a level, worth fixing or optional, in place of a severity. A Code Health finding
   never blocks. In the JSON, `kind` is `code_health` for these and `bug` for the others.
@@ -161,10 +158,7 @@ saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
   finding once. The service keeps all of them or none: if it refuses one, it names it (`verdicts[<place>]` and its
   id), so fix that answer and send the file again. If the CLI says it cannot tell
   whether the answers were kept (it lost contact with the service), send the same file again: that is safe.
-  A service older than this option gets them one at a time instead: the CLI says so, stops at the first it refuses,
-  and the answers before it stay kept.
   Prefer this to many single calls.
-  If the CLI refuses `--from`, it sent nothing: upgrade it (step 3 of Set up), or answer one at a time.
 - A bug finding answered `not-real`, `out-of-scope`, `already-known` or `not-worth-fixing` is held back on later
   reviews of the same pull
   or merge request, as a resolved thread is, until a later answer on it says `real`. A thread a member resolved still
@@ -188,9 +182,6 @@ saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
 - For a Code Health finding, the label is `real`, `not-real`, `already-known` or `not-worth-fixing`.
   `not-worth-fixing` is true, but not worth the change. If the level is wrong, add the right one:
   `--level worth_fixing|optional`, with `real` or `already-known` only.
-- If the CLI refuses `--severity`, `--reason`, `--level` or `not-worth-fixing`, it sent nothing: upgrade it (step 3
-  of Set up), then run the same `rectifier verdict` again. If it says that the service did not keep the severity,
-  reason or level, the label is kept; run the verdict again later to add it.
 
 ## Go through Deep Scan findings
 
@@ -203,19 +194,18 @@ the findings of the account's Deep Scans.
   a defect, and a link to the code.
 - `rectifier scan-report --all --json` prints the findings of the newest finished scan of each repository, as
   `{"scans": [{"scan", "report"}], "skipped"}`. Each `report` has the commit the scan read (`sha`) and its
-  `findings`. A non-empty `scanned` (the paths read of a large repository), `left_out` (files not read as generated,
-  vendored, built or docs) or a `marks_read` of false means the scan did not read the whole repository.
+  `findings`. A non-empty `scanned` (the paths read of a large repository), `left_out` (files not read, by the folder or
+  rule that left them out) or a `marks_read` of false means the scan did not read the whole repository.
 - The scan read the code at its commit. Before you change anything, check each finding against the current code.
 - Once you have checked a finding, or the user tells you what it is, record it with
   `rectifier scan-verdict <scan> <finding> real|not-real|wont-fix|already-known [--note "..."]`. `<finding>` is the
   finding's id, which `scan-report` prints (`id` in the JSON). `wont-fix` is a real defect the user will not fix (of
   low value to them, in test or dead code, or of a kind they do not care about); `already-known` is a real defect they
   already knew of. A later answer on the same finding replaces the earlier one. A finding of a report that expired
-  or was deleted cannot be answered: exit code 2. A CLI older than 0.6.9 refuses `wont-fix`; upgrade it (step 3 of
-  Set up), or send `out-of-scope`, which the service stores as `wont-fix`.
+  or was deleted cannot be answered: exit code 2.
 - To answer several findings of one scan in one request, run `rectifier scan-verdict <scan> --from answers.json`,
   with a file as for `rectifier verdict --from` but of `{"finding", "label", "note"}` only. The service keeps all of
-  them or none, except an older service, which gets them one at a time as above.
+  them or none.
 - Rectifier deletes a scan's report after 30 days unless the account's plan keeps reports. An expired or deleted
   report cannot be read: `rectifier scan-report <id>` exits 2. `--all` does not read a report that had expired when
   it listed the scans: it reads the newest older scan of that repository whose report is kept, if there is one.
@@ -226,7 +216,7 @@ the findings of the account's Deep Scans.
 ## Review while you edit: `rectifier review --watch`
 
 `--watch` reviews your branch and your uncommitted changes again each time you stop editing for 3 s, with up to 4
-reviews at once (from rectifier 0.11.6; before that 10 s and one review, and 30 s with rectifier 0.10.0 or older). It
+reviews at once (`--slots N` keeps up to N, from 1 to 8). It
 prints each finding as one line on stdout, so you can act on it while you work. Use it for a long, open-ended session,
 or when the user asks for it (see "When to review"). For one review of a finished change, use `rectifier review`
 without `--watch`. A watch always runs the fast watch reviewer: do not give it `--full` or `--light`, which it refuses.
@@ -262,8 +252,7 @@ Use one watch for each checkout, and one branch for each checkout. A second watc
 
 `rectifier watchdog status -C <checkout>` says whether a watch runs there, and where it is. `rectifier watchdog status --line` prints the same as one line, as the plugin's band shows it, for an agent's status line command: add `--session <id>` for every watch of a session and its tally, or `--stdin` to read the session and folder from the agent's status line input. It prints nothing while no watch runs.
 `rectifier watchdog stop -C <checkout>` stops it from any shell. The watch then prints a line that starts with
-`watch ended:`, so an agent that follows it does not start it again. Rectifier 0.11.5 or older names
-`rectifier watchdog` `rectifier watch`: with such a version, use that name. Later versions take both names.
+`watch ended:`, so an agent that follows it does not start it again.
 
 ### Read the lines
 
@@ -272,15 +261,13 @@ id that `rectifier verdict <review> <finding>` takes, and `<n>` is not the findi
 
 - `finding <job>/<n> <severity> <file>:<line> <title> (details: ...) -- answer: rectifier verdict <review> <finding>
   <label>`: a final finding of the review, and the command that answers it, with the review's id and the finding's id.
-  A watch prints and counts no finding rated Low, unless it blocks. A `(given to sub-agent ...)`
-  note can follow it: the command ends before that note. You can also type
+  A watch prints and counts no finding rated Low, unless it blocks. You can also type
   `rectifier verdict <job>/<n> <label>`, but only when the job ran once; otherwise use the command on the line.
 - `review <job> done: N new findings, ...`: the review ended. `read since <sha>` means that it read only what changed
   since an earlier review. `read the whole branch` means that it read all of the branch.
 - `note: round 3 of new edge cases at <file>:<lines>. ...`: 3 reviews in a row each found a new finding near the
   same lines. Stop patching that spot. Replace the rule or the claim there with the simplest version that fails
   safe, or drop it, except a fix for a security hole or data loss (see "When to review"). The note is not a finding: it takes no verdict. It shows once for each spot in a session.
-  `--no-thrash-note` turns it off.
 - `again <job>/<n> = <job0>/<m> <file>:<line> <title> (...)`: a repeat. Reviews that run at once cannot see
   each other's findings, so two of them can find one problem and say it in other words. This finding is at the spot of
   the finding `<job0>/<m>` that an earlier review printed, and the service checked that the two are the same problem.
@@ -326,15 +313,13 @@ changed after the review read it. Read the code again before you act on it. If t
 - Answer every final finding with `rectifier verdict`, as you do a pull request's, when you fix it or decide not to:
   copy the command after `-- answer:` on its line, put a label in place of `<label>`, and add `--note "..."`. It works
   from any folder on the machine that ran the watch, with the same `RECTIFIER_CONFIG_DIR` as the watch. An answer that
-  the CLI refuses does not mean that watch findings cannot be answered: read the message. Without the command at the
-  end of the line (an older CLI), answer by the review's id, in the last line of the report that `(details: ...)`
-  names, and the finding's id, under its title. A finding that you do not answer stays open in `rectifier watchdog status
+  the CLI refuses does not mean that watch findings cannot be answered: read the message. A finding that you do not answer stays open in `rectifier watchdog status
   --session`.
 - Each review reads one checkpoint. A finding can be true for an older checkpoint and gone in your current code. Answer
   such a finding `real` with `--stale`, and a note that says where the code changed. The count leaves it out, and
   `--stale` is not sent to the service. In a `--from` file, add `"stale": true` to the answer.
 - A review takes some minutes. Keep working while it runs. A new change starts a new review while fewer than 4 run,
-  and none is stopped. With `--no-slots`, a new change replaces the running review, but not more than 2 in a row.
+  and none is stopped.
 
 ### Claude Code
 
@@ -342,8 +327,10 @@ With the rectifier plugin, `/rectifier:watchdog:start` starts rectifier watchdog
 each checkout the session works in, and give you the lines. Then do not start a watch or a Monitor yourself. Its hooks
 work for sub-agents too: a sub-agent gets the lines of the checkouts it edits, so it does not start a watch either.
 `/rectifier:watchdog:stop` stops it. To stop the watches of some checkouts only, and keep the watchdog on, run
-`rectifier watchdog stop --session ${CLAUDE_SESSION_ID} <checkout> ...`, not `rectifier watchdog off`. A rectifier of 0.11.2 or
-older refuses it and stops nothing: then run `rectifier watch stop -C <checkout>` for each checkout.
+`rectifier watchdog stop --session ${CLAUDE_SESSION_ID} <checkout> ...`, not `rectifier watchdog off`.
+`/rectifier:watchdog:autostart` starts the watchdog in each new session on this machine, and
+`/rectifier:watchdog:autostart off` stops that. When a session start line says that autostart turned the watchdog on,
+act on its lines as with `/rectifier:watchdog:start`.
 
 Without the plugin, follow the watch with the Monitor tool, not with a Bash command in the background. Monitor gives you each line as an
 event when it prints.
