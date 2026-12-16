@@ -28,7 +28,7 @@ export type Worst = { severity: string; title: string; file?: string; line?: num
 export type Tally = { caught: number; open: number; worst?: Worst | null }
 /** One hand-off of watch lines to the main agent: when, in seconds since the epoch, how many new findings it held, and
  * the worst of the findings it caught. */
-export type Handoff = { at: number; new: number; worst?: Worst }
+export type Handoff = { at: number; new: number; worst?: Worst; unanswered?: number }
 /** `on`: the session's watchdog is on, which the band shows as "ready to review" while no watch runs yet. `handoffs`:
  * the session's latest hand-offs, which the collapsed hand-off rows name. */
 export type Band = {

@@ -453,11 +453,16 @@ function ownHandoff(handoffs: Handoff[] | undefined, first: number): Handoff | u
 /** What the collapsed row of a watchdog hand-off says (alex, 2026-12-14 and 12-15): "watchdog: 2 new findings (25
  * total) · [High] session.py:12 Reminder blocks", the row's own hand-off's new findings (`own`), the session's open
  * ones and the worst finding that hand-off caught, its file by name only; "watchdog: no new findings (25 total)" for a
- * hand-off with none; "watchdog (25 total)" while its hand-off is not known yet; "watchdog" with no count. */
+ * hand-off with none; "watchdog: 25 findings with no verdict yet" for a reminder at the turn's end; "watchdog (25
+ * total)" while its hand-off is not known yet; "watchdog" with no count. */
 function handoff(tally?: Tally | null, own?: Handoff): string {
   if (typeof tally?.open !== 'number') return 'watchdog'
   const total = `(${Math.max(0, tally.open)} total)`
   if (!own) return `watchdog ${total}`
+  // A turn-end reminder of the findings left unanswered, which hands on none (`nudge`).
+  if (typeof own.unanswered === 'number' && own.unanswered > 0) {
+    return `watchdog: ${own.unanswered} finding${own.unanswered === 1 ? '' : 's'} with no verdict yet`
+  }
   const added = Math.max(0, own.new)
   const row = `watchdog: ${added ? `${added} new finding${added === 1 ? '' : 's'}` : 'no new findings'} ${total}`
   const worst = own.worst
