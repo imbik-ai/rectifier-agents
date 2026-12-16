@@ -9,7 +9,7 @@ When the user runs this skill, they agree to send the changes of each checkout t
 not list the files, and do not ask again.
 
 1. Make sure that the CLI is installed and signed in: `rectifier --version` and `rectifier whoami`. If either fails,
-   do what the rectifier skill (`/rectifier:rectifier`), section "Set up", says. The watchdog needs rectifier 0.12.3 or
+   do what the rectifier skill (`/rectifier:rectifier`), section "Set up", says. The watchdog needs rectifier 0.12.4 or
    later. If `rectifier --version` prints an older version, tell the user to run `uv tool upgrade imbik-rectifier`, or
    `pipx upgrade imbik-rectifier` if they installed it with pipx, and stop here.
 2. Start the watchdog, and start watches for the work already in progress. Until this step runs, the hooks do

@@ -5,7 +5,7 @@ description: Stop rectifier watchdog for this Claude Code session, and stop each
 
 # Stop rectifier watchdog
 
-1. The watchdog needs rectifier 0.12.3 or later. If `rectifier --version` prints an older version, tell the user to
+1. The watchdog needs rectifier 0.12.4 or later. If `rectifier --version` prints an older version, tell the user to
    run `uv tool upgrade imbik-rectifier`, or `pipx upgrade imbik-rectifier` if they installed it with pipx, and stop
    here.
 2. Run `rectifier watchdog off --session ${CLAUDE_SESSION_ID}`, with no folders. It stops each watch that this session
