@@ -105,7 +105,8 @@ You know how the user works, so you decide when to review and which findings to 
 ### Act on the findings
 
 The review prints each finding with its severity, its file and line, and a "Message to fix with an agent". It also
-saves the review under `.rectifier/reviews/` in the checkout, which git ignores.
+saves the review under `.rectifier/reviews/` in the checkout, which git ignores. A review not posted on a pull request
+prints, saves and counts no finding rated Low, unless it blocks.
 
 - Check each finding against the current code before you change anything.
 - If the finding is real, follow its message to fix it.
